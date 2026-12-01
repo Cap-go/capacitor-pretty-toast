@@ -2,7 +2,10 @@ import './styles.css';
 
 import { Capacitor } from '@capacitor/core';
 import { toast } from '@capgo/capacitor-pretty-toast';
-import { CapacitorUpdater } from '@capgo/capacitor-updater';
+// @capgo/capacitor-updater has no Capacitor 9 release yet. No-op stand-in for the example app until it does.
+const CapacitorUpdater = {
+  notifyAppReady: async () => undefined,
+};
 
 const pageParams = new URLSearchParams(window.location.search);
 const activeDemo = pageParams.get('demo');
