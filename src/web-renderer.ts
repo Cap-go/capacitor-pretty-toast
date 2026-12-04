@@ -56,6 +56,8 @@ export class WebToastRenderer {
   private suppressNextClick = false;
   /** Tracked from mouse pointer events; `:hover` can also match during a touch and would never clear. */
   private mouseOver = false;
+  /** Pointer currently holding the action button, so a re-armed countdown stays paused. */
+  private actionPointerId: number | null = null;
 
   constructor(private readonly events: WebToastRendererEvents) {
     if (typeof document !== 'undefined') {
@@ -293,9 +295,14 @@ export class WebToastRenderer {
       event.stopPropagation();
       actionChip.style.transform = 'scale(0.97)';
       this.countdown?.pause('action');
-      const releaseAction = () => {
+      const pointerId = event.pointerId;
+      this.actionPointerId = pointerId;
+      const releaseAction = (releaseEvent: PointerEvent) => {
+        // Only the finger that pressed the button ends the hold.
+        if (releaseEvent.pointerId !== pointerId) return;
         window.removeEventListener('pointerup', releaseAction, true);
         window.removeEventListener('pointercancel', releaseAction, true);
+        if (this.actionPointerId === pointerId) this.actionPointerId = null;
         this.countdown?.resume('action');
       };
       // Listen on window so a release outside the button also resumes the timer.
@@ -437,6 +444,7 @@ export class WebToastRenderer {
     if (typeof document !== 'undefined' && document.hidden) countdown.pause('hidden');
     if (this.drag) countdown.pause('press');
     if (this.mouseOver) countdown.pause('hover');
+    if (this.actionPointerId !== null) countdown.pause('action');
   }
 
   private startExit(autoDismissed: boolean, fromOffsetY = 0): void {
@@ -460,6 +468,7 @@ export class WebToastRenderer {
         this.drag = null;
         // Removing the element fires no pointerleave; the next toast starts un-hovered.
         this.mouseOver = false;
+        this.actionPointerId = null;
         if (this.root?.isConnected) {
           this.root.remove();
         }

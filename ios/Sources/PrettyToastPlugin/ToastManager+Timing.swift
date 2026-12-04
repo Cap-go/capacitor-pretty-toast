@@ -35,8 +35,12 @@ extension ToastManager {
         cancelTimer()
         guard autoDismiss && duration > 0 else { return }
         autoDismissRemaining = TimeInterval(duration) / 1000.0
+        // Mirror the live touch state so a release that never arrived (the
+        // previous toast went away under the finger) can't pause this one.
         if overlayWindow?.isInteracting == true {
             autoDismissPauseReasons.insert("touch")
+        } else {
+            autoDismissPauseReasons.remove("touch")
         }
         if UIApplication.shared.applicationState != .active {
             autoDismissPauseReasons.insert("background")

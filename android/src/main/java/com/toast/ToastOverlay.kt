@@ -140,6 +140,9 @@ class ToastOverlay(activity: Activity) {
 
         if (!isShowing) {
             isShowing = true
+            // A press on the previous toast whose release never arrived must not
+            // keep this new toast's countdown paused.
+            clearGesturePauses()
             built.container.visibility = View.VISIBLE
 
             built.pill.animate().cancel()
@@ -278,6 +281,7 @@ class ToastOverlay(activity: Activity) {
         if (!isShowing || isDismissing) return
         isDismissing = true
         cancelAutoDismiss()
+        clearGesturePauses()
 
         // Stop sampling + freeze any in-flight stroke crossfade before we
         // hand off to the animator. Runs on every dismiss path — including
@@ -310,6 +314,7 @@ class ToastOverlay(activity: Activity) {
 
     fun destroy() {
         cancelAutoDismiss()
+        clearGesturePauses()
         cancelStatusBarRestore()
         stopBackdropSampling()
         outline?.cancel()
@@ -594,6 +599,12 @@ class ToastOverlay(activity: Activity) {
         // A real click listener (fired by the gesture handler's tap and by
         // TalkBack's double-tap) so the pill is announced as actionable.
         built.pill.setOnClickListener { onPress?.invoke() }
+    }
+
+    /** Drops per-toast touch/action pauses; the activity-level background pause stays. */
+    private fun clearGesturePauses() {
+        autoDismissPauseReasons.remove(TOUCH_PAUSE_REASON)
+        autoDismissPauseReasons.remove(ACTION_PAUSE_REASON)
     }
 
     private fun cancelAutoDismiss() {
