@@ -65,4 +65,31 @@ final class PrettyToastPluginTests: XCTestCase {
         XCTAssertEqual(layout.contentTopClearance, 0)
         XCTAssertEqual(layout.contentBottomPadding, 0)
     }
+
+    func testDragFollowsUpwardAndRubberBandsDownward() {
+        XCTAssertEqual(PrettyToastDrag.offset(for: -30), -30)
+        XCTAssertGreaterThan(PrettyToastDrag.offset(for: 20), 0)
+        XCTAssertLessThan(PrettyToastDrag.offset(for: 20), 20)
+        XCTAssertLessThan(PrettyToastDrag.offset(for: 1000), PrettyToastDrag.rubberBandLimit + 0.001)
+    }
+
+    func testSwipeDismissUsesDistanceOrVelocity() {
+        XCTAssertTrue(PrettyToastDrag.shouldDismiss(translation: -12, predictedEndTranslation: -12))
+        XCTAssertTrue(PrettyToastDrag.shouldDismiss(translation: -4, predictedEndTranslation: -80))
+        XCTAssertFalse(PrettyToastDrag.shouldDismiss(translation: -4, predictedEndTranslation: -10))
+        XCTAssertFalse(PrettyToastDrag.shouldDismiss(translation: 30, predictedEndTranslation: -80))
+    }
+
+    func testOnlyTinyMovementCountsAsTap() {
+        XCTAssertTrue(PrettyToastDrag.isTap(CGSize(width: 3, height: -4)))
+        XCTAssertFalse(PrettyToastDrag.isTap(CGSize(width: 0, height: 40)))
+    }
+
+    func testHapticKindFollowsVariantSymbol() {
+        XCTAssertEqual(ToastFeedbackKind(symbol: "checkmark.circle.fill"), .success)
+        XCTAssertEqual(ToastFeedbackKind(symbol: "xmark.circle.fill"), .error)
+        XCTAssertEqual(ToastFeedbackKind(symbol: "exclamationmark.triangle.fill"), .warning)
+        XCTAssertNil(ToastFeedbackKind(symbol: "info.circle.fill"))
+        XCTAssertNil(ToastFeedbackKind(symbol: "arrow.triangle.2.circlepath"))
+    }
 }

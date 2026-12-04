@@ -16,9 +16,9 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
     private var currentToastId: String?
 
     override public func load() {
-        manager.onDismiss = { [weak self] in
+        manager.onDismiss = { [weak self] autoDismissed in
             guard let self, let toastId = self.currentToastId else { return }
-            self.notifyListeners("toastDismiss", data: ["id": toastId])
+            self.notifyListeners("toastDismiss", data: ["id": toastId, "autoDismissed": autoDismissed])
             self.currentToastId = nil
         }
 
@@ -52,7 +52,8 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
                 strokeColor: payload.strokeColor,
                 disableBackdropSampling: payload.disableBackdropSampling,
                 actionLabel: payload.actionLabel,
-                accessibilityAnnouncement: payload.accessibilityAnnouncement
+                accessibilityAnnouncement: payload.accessibilityAnnouncement,
+                haptics: payload.haptics
             )
             call.resolve()
         }
@@ -76,7 +77,9 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
                 accentColor: payload.accentColor,
                 strokeColor: payload.strokeColor,
                 disableBackdropSampling: payload.disableBackdropSampling,
-                actionLabel: payload.actionLabel
+                actionLabel: payload.actionLabel,
+                accessibilityAnnouncement: payload.accessibilityAnnouncement,
+                haptics: payload.haptics
             )
             call.resolve()
         }
@@ -115,7 +118,8 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
             strokeColor: PrettyToastColorParser.parse(call.getString("strokeColor")),
             disableBackdropSampling: call.getBool("disableBackdropSampling") ?? false,
             actionLabel: call.getString("actionLabel") ?? "",
-            accessibilityAnnouncement: call.getString("accessibilityAnnouncement") ?? ""
+            accessibilityAnnouncement: call.getString("accessibilityAnnouncement") ?? "",
+            haptics: call.getBool("haptics") ?? true
         )
     }
 }
@@ -135,4 +139,5 @@ private struct ToastPayload {
     let disableBackdropSampling: Bool
     let actionLabel: String
     let accessibilityAnnouncement: String
+    let haptics: Bool
 }

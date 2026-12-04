@@ -14,6 +14,8 @@ class PassThroughWindow: UIWindow, ObservableObject {
     @Published var swipeDismissRequested: Bool = false
     @Published var wasTapped: Bool = false
     @Published var actionTapped: Bool = false
+    /// True while a finger is on the pill; the manager pauses the auto-dismiss timer meanwhile.
+    @Published var isInteracting: Bool = false
     @Published var toastHitFrame: CGRect = .zero
 
     @Published var backdropTint: BackdropTint = .gray
