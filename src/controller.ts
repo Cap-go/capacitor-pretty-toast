@@ -60,7 +60,7 @@ export class ToastController {
 
   constructor(private readonly driver: ToastDriver) {
     this.driver.subscribe({
-      onDismiss: (event) => this.handleDismiss(event.id),
+      onDismiss: (event) => this.handleDismiss(event.id, event.autoDismissed),
       onPress: (event) => this.handlePress(event.id),
       onActionPress: (event) => this.handleActionPress(event.id),
     });
@@ -214,11 +214,13 @@ export class ToastController {
     this.presentToast(next);
   }
 
-  private handleDismiss(id: string): void {
+  private handleDismiss(id: string, reportedAutoDismissed?: boolean): void {
     if (!this.current || this.current.id !== id) return;
     const entry = this.current;
     this.clearAutoDismissTimer();
-    if (this.autoDismissed) {
+    // Prefer the renderer's answer: its countdown pauses on touch/hover/background,
+    // so the controller's own timer can expire before the toast actually times out.
+    if (reportedAutoDismissed ?? this.autoDismissed) {
       entry.onAutoDismiss?.();
     }
     entry.onHide?.();
@@ -308,6 +310,7 @@ export class ToastController {
       disableBackdropSampling: entry.disableBackdropSampling ?? false,
       actionLabel: entry.action?.label ?? '',
       accessibilityAnnouncement: getAccessibilityAnnouncement(entry),
+      haptics: entry.haptics ?? true,
     };
   }
 

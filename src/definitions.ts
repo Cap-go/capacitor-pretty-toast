@@ -45,7 +45,7 @@ export interface ToastConfig {
    */
   autoDismiss?: boolean;
   /**
-   * Whether swipe-to-dismiss is enabled on native overlays.
+   * Whether swiping the toast up dismisses it (iOS, Android and web).
    */
   enableSwipeDismiss?: boolean;
   /**
@@ -65,9 +65,20 @@ export interface ToastConfig {
    */
   action?: ToastAction;
   /**
-   * Text announced to assistive technologies when the toast is shown.
+   * Text announced to assistive technologies when the toast is shown or its
+   * text changes (for example a loading toast updated to success).
    */
   accessibilityAnnouncement?: string;
+  /**
+   * Play the platform notification haptic when a success, warning or error
+   * toast appears (or a toast is updated into one of those states): the
+   * matching `UINotificationFeedbackGenerator` type on iOS, `CONFIRM` /
+   * `REJECT` on Android 11+. Info and loading toasts never vibrate. No effect
+   * on the web.
+   *
+   * @default true
+   */
+  haptics?: boolean;
   /**
    * Called when the toast body is pressed. Tapping the toast always dismisses it.
    */
@@ -81,7 +92,8 @@ export interface ToastConfig {
    */
   onHide?: () => void;
   /**
-   * Called when the toast is dismissed by its timer.
+   * Called when the toast is dismissed by its timer. The timer pauses while the
+   * toast is touched or hovered and while the app is in the background.
    */
   onAutoDismiss?: () => void;
 }
