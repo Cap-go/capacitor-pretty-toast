@@ -1,42 +1,50 @@
 package com.toast.gesture
 
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.widget.LinearLayout
 import com.toast.anim.ToastAnimator
 import com.toast.util.Density
-import kotlin.math.abs
 
 /**
  * Installs an OnTouchListener on the pill that routes drag updates to
  * the active [ToastAnimator] and decides between dismiss / tap / snap-back
- * on release.
- *
- * Thresholds:
- * - Any upward drag > 15dp → dismiss.
- * - Finger movement ≤ 8dp in both axes → tap (`onPress`).
+ * on release (see [ToastPhysics] for the thresholds):
+ * - Upward drag past 15dp, or a fast upward flick → dismiss.
+ * - Finger movement under 8dp in both axes → tap (`performClick`, which
+ *   also makes the pill activatable from TalkBack).
  * - Anything else → snap-back.
+ *
+ * [onTouchStart] / [onTouchEnd] bracket the gesture so the overlay can
+ * pause its auto-dismiss timer while the user is holding the toast.
  */
 class ToastGestureHandler(
     private val animator: ToastAnimator,
     private val density: Density,
     private val enableSwipeDismiss: Boolean,
     private val onDismissRequested: () -> Unit,
-    private val onPress: () -> Unit,
+    private val onTouchStart: () -> Unit = {},
+    private val onTouchEnd: () -> Unit = {},
 ) {
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var pillTranslationYOnDown = 0f
+    private var velocityTracker: VelocityTracker? = null
 
     fun install(pill: LinearLayout) {
-        pill.setOnTouchListener { _, event ->
-            when (event.action) {
+        pill.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchStartX = event.rawX
                     touchStartY = event.rawY
                     pillTranslationYOnDown = pill.translationY
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                    onTouchStart()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(event)
                     if (enableSwipeDismiss) {
                         val dy = event.rawY - touchStartY
                         animator.applyDrag(dy, pillTranslationYOnDown)
@@ -44,13 +52,21 @@ class ToastGestureHandler(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val dy = event.rawY - touchStartY
-                    val dx = event.rawX - touchStartX
+                    val tracker = velocityTracker
+                    tracker?.addMovement(event)
+                    tracker?.computeCurrentVelocity(1000)
+                    val velocityY = tracker?.yVelocity ?: 0f
+                    recycleTracker()
+                    onTouchEnd()
 
-                    if (enableSwipeDismiss && dy < -density.dp(15f)) {
+                    val dyDp = (event.rawY - touchStartY) / density.scale
+                    val dxDp = (event.rawX - touchStartX) / density.scale
+                    val velocityYDp = velocityY / density.scale
+
+                    if (enableSwipeDismiss && ToastPhysics.shouldDismiss(dyDp, velocityYDp)) {
                         onDismissRequested()
-                    } else if (abs(dy) < density.dp(8f) && abs(dx) < density.dp(8f)) {
-                        onPress()
+                    } else if (ToastPhysics.isTap(dxDp, dyDp)) {
+                        view.performClick()
                         animator.snapBack()
                     } else {
                         animator.snapBack()
@@ -58,11 +74,18 @@ class ToastGestureHandler(
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    recycleTracker()
+                    onTouchEnd()
                     animator.snapBack()
                     true
                 }
                 else -> false
             }
         }
+    }
+
+    private fun recycleTracker() {
+        velocityTracker?.recycle()
+        velocityTracker = null
     }
 }

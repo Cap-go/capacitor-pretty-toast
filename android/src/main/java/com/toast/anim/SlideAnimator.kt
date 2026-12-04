@@ -4,6 +4,7 @@ import android.widget.LinearLayout
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import com.toast.gesture.ToastPhysics
 import com.toast.util.Density
 
 /**
@@ -43,13 +44,17 @@ class SlideAnimator(
 
         pill.animate()
             .alpha(0f)
-            .setDuration(250)
+            .setDuration(200)
             .start()
     }
 
     override fun applyDrag(dy: Float, translationYOnDown: Float) {
-        if (dy >= 0f) return // upward drag only
-        pill.translationY = translationYOnDown + dy
+        // 1:1 toward the dismiss edge, rubber-banded the other way.
+        pill.translationY = if (dy < 0f) {
+            translationYOnDown + dy
+        } else {
+            translationYOnDown + ToastPhysics.rubberBand(dy, density.dp(ToastPhysics.RUBBER_BAND_LIMIT_DP))
+        }
     }
 
     override fun snapBack() {

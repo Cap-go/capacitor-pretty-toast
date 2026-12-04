@@ -3,10 +3,15 @@ package com.toast
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.util.LruCache
+import android.view.HapticFeedbackConstants
+import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
 import java.lang.ref.WeakReference
@@ -54,6 +59,15 @@ class ToastOverlay(activity: Activity) {
 
     private val handler = Handler(Looper.getMainLooper())
     private var dismissRunnable: Runnable? = null
+    // Auto-dismiss countdown. Paused while the pill is held and while the
+    // activity is paused, then resumed with whatever time was left.
+    private var autoDismissRemainingMs: Long? = null
+    private var autoDismissDeadlineMs: Long = 0L
+    private val autoDismissPauseReasons = mutableSetOf<String>()
+    // Last announcement / haptic, so update() only repeats them on a real change
+    // (e.g. a loading toast resolving to success).
+    private var lastAnnouncement = ""
+    private var lastFeedback: ToastFeedback? = null
     // Pending status-bar restore. Scheduled after the collapse animation so
     // the bar doesn't flicker between queued toasts. Cancelled by the next
     // show() if one arrives before it fires.
@@ -62,7 +76,8 @@ class ToastOverlay(activity: Activity) {
     private var isDismissing = false
     private var useDynamicIslandProp = true
 
-    var onDismiss: (() -> Unit)? = null
+    /** Invoked after the collapse; `true` when the toast timed out. */
+    var onDismiss: ((Boolean) -> Unit)? = null
     var onPress: (() -> Unit)? = null
     var onActionPress: (() -> Unit)? = null
 
@@ -96,6 +111,7 @@ class ToastOverlay(activity: Activity) {
         disableBackdropSampling: Boolean,
         actionLabel: String,
         accessibilityAnnouncement: String,
+        haptics: Boolean = true,
     ) {
         if (useDynamicIsland != this.useDynamicIslandProp) {
             this.useDynamicIslandProp = useDynamicIsland
@@ -105,7 +121,7 @@ class ToastOverlay(activity: Activity) {
 
         if (isDismissing) {
             handler.postDelayed({
-                show(icon, iconUri, title, message, duration, autoDismiss, enableSwipeDismiss, useDynamicIsland, accentColor, strokeColor, disableBackdropSampling, actionLabel, accessibilityAnnouncement)
+                show(icon, iconUri, title, message, duration, autoDismiss, enableSwipeDismiss, useDynamicIsland, accentColor, strokeColor, disableBackdropSampling, actionLabel, accessibilityAnnouncement, haptics)
             }, 50)
             return
         }
@@ -140,15 +156,13 @@ class ToastOverlay(activity: Activity) {
                 stopBackdropSampling()
             }
 
-            if (accessibilityAnnouncement.isNotEmpty()) {
-                built.pill.announceForAccessibility(accessibilityAnnouncement)
-            }
+            lastAnnouncement = ""
+            lastFeedback = null
+            announceIfChanged(built, accessibilityAnnouncement)
+            playFeedbackIfChanged(built, icon, haptics)
         }
 
-        if (autoDismiss && duration > 0) {
-            dismissRunnable = Runnable { dismiss() }
-            handler.postDelayed(dismissRunnable!!, duration.toLong())
-        }
+        armAutoDismiss(autoDismiss, duration)
     }
 
     /**
@@ -167,6 +181,8 @@ class ToastOverlay(activity: Activity) {
         strokeColor: Int?,
         disableBackdropSampling: Boolean,
         actionLabel: String,
+        accessibilityAnnouncement: String = "",
+        haptics: Boolean = true,
     ) {
         val built = views ?: return
         if (!isShowing || isDismissing) return
@@ -181,14 +197,80 @@ class ToastOverlay(activity: Activity) {
             startBackdropSampling()
         }
 
+        armAutoDismiss(autoDismiss, duration)
+
+        // Loading → "Saved": TalkBack users and the hand should both notice.
+        announceIfChanged(built, accessibilityAnnouncement)
+        playFeedbackIfChanged(built, icon, haptics)
+    }
+
+    fun dismiss() = dismiss(automatic = false)
+
+    /** Pauses the auto-dismiss countdown (e.g. `"background"` while the activity is paused). */
+    fun pauseAutoDismiss(reason: String) {
+        autoDismissPauseReasons.add(reason)
+        val runnable = dismissRunnable ?: return
+        handler.removeCallbacks(runnable)
+        dismissRunnable = null
+        autoDismissRemainingMs = (autoDismissDeadlineMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+    }
+
+    fun resumeAutoDismiss(reason: String) {
+        autoDismissPauseReasons.remove(reason)
+        if (autoDismissPauseReasons.isNotEmpty() || dismissRunnable != null) return
+        val remaining = autoDismissRemainingMs ?: return
+        if (!isShowing || isDismissing) return
+        // Leave a beat after letting go instead of vanishing under the finger.
+        scheduleAutoDismiss(remaining.coerceAtLeast(MIN_RESUMED_DISMISS_MS))
+    }
+
+    private fun armAutoDismiss(autoDismiss: Boolean, duration: Int) {
         cancelAutoDismiss()
-        if (autoDismiss && duration > 0) {
-            dismissRunnable = Runnable { dismiss() }
-            handler.postDelayed(dismissRunnable!!, duration.toLong())
+        if (!autoDismiss || duration <= 0) return
+        autoDismissRemainingMs = duration.toLong()
+        if (autoDismissPauseReasons.isEmpty()) {
+            scheduleAutoDismiss(duration.toLong())
         }
     }
 
-    fun dismiss() {
+    private fun scheduleAutoDismiss(delayMs: Long) {
+        dismissRunnable?.let { handler.removeCallbacks(it) }
+        autoDismissRemainingMs = delayMs
+        autoDismissDeadlineMs = SystemClock.uptimeMillis() + delayMs
+        val runnable = Runnable {
+            dismissRunnable = null
+            dismiss(automatic = true)
+        }
+        dismissRunnable = runnable
+        handler.postDelayed(runnable, delayMs)
+    }
+
+    private fun announceIfChanged(built: ToastViewFactory.Built, announcement: String) {
+        if (announcement.isEmpty() || announcement == lastAnnouncement) return
+        lastAnnouncement = announcement
+        @Suppress("DEPRECATION")
+        built.pill.announceForAccessibility(announcement)
+    }
+
+    /**
+     * Success → CONFIRM, error/warning → REJECT (Android 11+, which is where
+     * those semantic constants exist). Honors the user's system haptics
+     * setting; info/loading toasts never vibrate.
+     */
+    private fun playFeedbackIfChanged(built: ToastViewFactory.Built, icon: String, enabled: Boolean) {
+        val kind = ToastFeedback.from(icon)
+        val previous = lastFeedback
+        lastFeedback = kind
+        if (!enabled || kind == null || kind == previous) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val constant = when (kind) {
+            ToastFeedback.SUCCESS -> HapticFeedbackConstants.CONFIRM
+            ToastFeedback.WARNING, ToastFeedback.ERROR -> HapticFeedbackConstants.REJECT
+        }
+        built.pill.performHapticFeedback(constant)
+    }
+
+    private fun dismiss(automatic: Boolean) {
         if (!isShowing || isDismissing) return
         isDismissing = true
         cancelAutoDismiss()
@@ -204,7 +286,7 @@ class ToastOverlay(activity: Activity) {
         val currentAnimator = animator ?: run {
             isShowing = false
             isDismissing = false
-            onDismiss?.invoke()
+            onDismiss?.invoke(automatic)
             return
         }
 
@@ -215,9 +297,9 @@ class ToastOverlay(activity: Activity) {
             if (isCutoutMorph) {
                 scheduleStatusBarRestore()
                 // Match iOS's 50ms buffer between morph end and onDismiss callback.
-                handler.postDelayed({ onDismiss?.invoke() }, DISMISS_CALLBACK_BUFFER_MS)
+                handler.postDelayed({ onDismiss?.invoke(automatic) }, DISMISS_CALLBACK_BUFFER_MS)
             } else {
-                onDismiss?.invoke()
+                onDismiss?.invoke(automatic)
             }
         }
     }
@@ -367,12 +449,34 @@ class ToastOverlay(activity: Activity) {
         if (label.isEmpty()) {
             built.actionButton.visibility = View.GONE
             built.actionButton.setOnClickListener(null)
+            built.content.touchDelegate = null
             return
         }
         built.actionButton.visibility = View.VISIBLE
         built.actionButton.text = label
         built.actionButton.setTextColor(actionColor)
         built.actionButton.setOnClickListener { onActionPress?.invoke() }
+        expandActionHitArea(built)
+    }
+
+    /**
+     * The chip is drawn ~28dp tall to fit the pill; a TouchDelegate on its
+     * parent grows the touchable area to the 48dp Material minimum without
+     * changing the layout.
+     */
+    private fun expandActionHitArea(built: ToastViewFactory.Built) {
+        val button = built.actionButton
+        val parent = built.content
+        parent.post {
+            if (button.visibility != View.VISIBLE) return@post
+            val minTarget = Density.from(button.resources).dpInt(48f)
+            val rect = Rect()
+            button.getHitRect(rect)
+            val extraY = ((minTarget - rect.height()) / 2).coerceAtLeast(0)
+            val extraX = ((minTarget - rect.width()) / 2).coerceAtLeast(0)
+            rect.inset(-extraX, -extraY)
+            parent.touchDelegate = TouchDelegate(rect, button)
+        }
     }
 
     /**
@@ -470,13 +574,18 @@ class ToastOverlay(activity: Activity) {
             density = density,
             enableSwipeDismiss = enableSwipeDismiss,
             onDismissRequested = { dismiss() },
-            onPress = { onPress?.invoke() },
+            onTouchStart = { pauseAutoDismiss(TOUCH_PAUSE_REASON) },
+            onTouchEnd = { resumeAutoDismiss(TOUCH_PAUSE_REASON) },
         ).install(built.pill)
+        // A real click listener (fired by the gesture handler's tap and by
+        // TalkBack's double-tap) so the pill is announced as actionable.
+        built.pill.setOnClickListener { onPress?.invoke() }
     }
 
     private fun cancelAutoDismiss() {
         dismissRunnable?.let { handler.removeCallbacks(it) }
         dismissRunnable = null
+        autoDismissRemainingMs = null
     }
 
     // The animator completion already fires after the collapse animation ends;
@@ -498,7 +607,26 @@ class ToastOverlay(activity: Activity) {
 
     companion object {
         private const val STATUS_BAR_RESTORE_GRACE_MS = 250L
+        private const val TOUCH_PAUSE_REASON = "touch"
+        private const val MIN_RESUMED_DISMISS_MS = 1000L
         // Fallback decode target if the ImageView layout params are WRAP/MATCH.
         private const val DEFAULT_ICON_TARGET_PX = 128
+    }
+}
+
+/** Which notification haptic a toast plays, derived from its symbol like [IconMapper]. */
+internal enum class ToastFeedback {
+    SUCCESS,
+    WARNING,
+    ERROR,
+    ;
+
+    companion object {
+        fun from(symbol: String): ToastFeedback? = when {
+            symbol.contains("checkmark") -> SUCCESS
+            symbol.contains("xmark") -> ERROR
+            symbol.contains("exclamation") -> WARNING
+            else -> null
+        }
     }
 }

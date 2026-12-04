@@ -39,6 +39,7 @@ class PrettyToastPlugin : Plugin() {
                 payload.disableBackdropSampling,
                 payload.actionLabel,
                 payload.accessibilityAnnouncement,
+                payload.haptics,
             )
             call.resolve()
         }
@@ -69,6 +70,8 @@ class PrettyToastPlugin : Plugin() {
                 payload.strokeColor,
                 payload.disableBackdropSampling,
                 payload.actionLabel,
+                payload.accessibilityAnnouncement,
+                payload.haptics,
             )
             call.resolve()
         }
@@ -88,6 +91,15 @@ class PrettyToastPlugin : Plugin() {
         } ?: call.resolve()
     }
 
+    // A toast should not time out while the app is in the background and unseen.
+    override fun handleOnPause() {
+        overlay?.pauseAutoDismiss("background")
+    }
+
+    override fun handleOnResume() {
+        overlay?.resumeAutoDismiss("background")
+    }
+
     override fun handleOnDestroy() {
         overlay?.destroy()
         overlay = null
@@ -101,10 +113,13 @@ class PrettyToastPlugin : Plugin() {
             overlay?.destroy()
             overlayActivity = activity
             overlay = ToastOverlay(activity).apply {
-                onDismiss = {
+                onDismiss = { autoDismissed ->
                     val toastId = currentToastId
                     if (toastId != null) {
-                        notifyListeners("toastDismiss", JSObject().put("id", toastId))
+                        notifyListeners(
+                            "toastDismiss",
+                            JSObject().put("id", toastId).put("autoDismissed", autoDismissed),
+                        )
                         currentToastId = null
                     }
                 }
@@ -148,6 +163,7 @@ class PrettyToastPlugin : Plugin() {
             disableBackdropSampling = call.getBoolean("disableBackdropSampling") ?: false,
             actionLabel = call.getString("actionLabel") ?: "",
             accessibilityAnnouncement = call.getString("accessibilityAnnouncement") ?: "",
+            haptics = call.getBoolean("haptics") ?: true,
         )
     }
 
@@ -194,4 +210,5 @@ private data class ToastPayload(
     val disableBackdropSampling: Boolean,
     val actionLabel: String,
     val accessibilityAnnouncement: String,
+    val haptics: Boolean,
 )

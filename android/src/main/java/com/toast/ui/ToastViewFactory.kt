@@ -1,12 +1,15 @@
 package com.toast.ui
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -199,7 +202,10 @@ class ToastViewFactory(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
     }
 
-    private fun buildActionButton(): TextView = TextView(activity).apply {
+    // A TextView styled as a chip, but announced by TalkBack as a button.
+    private fun buildActionButton(): TextView = object : TextView(activity) {
+        override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+    }.apply {
         visibility = ViewGroup.GONE
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -211,7 +217,8 @@ class ToastViewFactory(
             setColor(Color.argb(30, 255, 255, 255))
             cornerRadius = density.dp(20f)
         }
-        background = bg
+        // Material press feedback: a ripple clipped to the chip shape.
+        background = RippleDrawable(ColorStateList.valueOf(Color.argb(64, 255, 255, 255)), bg, null)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
