@@ -1,6 +1,7 @@
 import { DEFAULT_ICON_SYMBOL, getSymbolIcon, parseSvgElement } from './icons';
 import type { InternalToastPayload } from './internal-types';
 import {
+  BodyPresses,
   EASE_OUT,
   ENTER_MS,
   EXIT_MS,
@@ -54,6 +55,7 @@ export class WebToastRenderer {
   private countdown: PausableCountdown | null = null;
   private exitTimer: ReturnType<typeof setTimeout> | null = null;
   private drag: DragState | null = null;
+  private readonly bodyPresses = new BodyPresses();
   private suppressNextClick = false;
   /** Tracked from mouse pointer events; `:hover` can also match during a touch and would never clear. */
   private mouseOver = false;
@@ -78,6 +80,7 @@ export class WebToastRenderer {
     this.clearExitTimer();
     this.clearCountdown();
     this.drag = null;
+    this.bodyPresses.clear();
     this.suppressNextClick = false;
     this.ensureElements();
     this.render(payload);
@@ -445,7 +448,7 @@ export class WebToastRenderer {
     });
     this.countdown = countdown;
     if (typeof document !== 'undefined' && document.hidden) countdown.pause('hidden');
-    if (this.drag) countdown.pause('press');
+    if (this.bodyPresses.active) countdown.pause('press');
     if (this.mouseOver) countdown.pause('hover');
     if (this.actionPointers.active) countdown.pause('action');
   }
@@ -469,6 +472,7 @@ export class WebToastRenderer {
         this.exitTimer = null;
         this.clearCountdown();
         this.drag = null;
+        this.bodyPresses.clear();
         // Removing the element fires no pointerleave; the next toast starts un-hovered.
         this.mouseOver = false;
         this.actionPointers.clear();
@@ -504,8 +508,13 @@ export class WebToastRenderer {
 
   private handlePointerDown(event: PointerEvent): void {
     if (event.button !== 0 || !this.root || this.exitTimer) return;
+    // Capture every finger so each one's release reaches the root, even off the toast.
+    this.root.setPointerCapture?.(event.pointerId);
+    const { pause, drives } = this.bodyPresses.down(event.pointerId);
+    if (pause) this.countdown?.pause('press');
+    // A second finger only holds the countdown; the first one keeps the drag.
+    if (!drives) return;
     this.suppressNextClick = false;
-    this.countdown?.pause('press');
     this.drag = {
       pointerId: event.pointerId,
       startY: event.clientY,
@@ -516,7 +525,6 @@ export class WebToastRenderer {
       velocityY: 0,
       moved: false,
     };
-    this.root.setPointerCapture?.(event.pointerId);
   }
 
   private handlePointerMove(event: PointerEvent): void {
@@ -550,11 +558,15 @@ export class WebToastRenderer {
   }
 
   private handlePointerUp(event: PointerEvent, cancelled: boolean): void {
-    const drag = this.drag;
-    if (!this.root || !drag || drag.pointerId !== event.pointerId) return;
-    this.drag = null;
+    if (!this.root) return;
+    const press = this.bodyPresses.up(event.pointerId);
+    if (!press) return;
     this.root.releasePointerCapture?.(event.pointerId);
-    this.countdown?.resume('press');
+    // Resume only once no finger is left on the toast.
+    if (press.resume) this.countdown?.resume('press');
+    const drag = this.drag;
+    if (!press.endsDrag || !drag || drag.pointerId !== event.pointerId) return;
+    this.drag = null;
 
     const deltaY = event.clientY - drag.startY;
     // A release that ended a drag must not also count as a tap on the toast.

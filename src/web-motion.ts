@@ -119,11 +119,62 @@ export class PointerHolds {
     return this.ids.size === 0;
   }
 
+  /** Whether this pointer is currently held. */
+  has(pointerId: number): boolean {
+    return this.ids.has(pointerId);
+  }
+
   get active(): boolean {
     return this.ids.size > 0;
   }
 
   clear(): void {
     this.ids.clear();
+  }
+}
+
+/**
+ * The fingers pressing the toast body. The countdown pauses on the first press
+ * and resumes when the last finger lifts. Only one pointer, the first one down
+ * while no drag is running, drives the drag/swipe; the others only hold the
+ * countdown, so their moves and releases can't hijack or end that drag.
+ */
+export class BodyPresses {
+  private readonly holds = new PointerHolds();
+  private dragPointer: number | null = null;
+
+  /** Records a press: whether to pause the countdown and whether this pointer drives the drag. */
+  down(pointerId: number): { pause: boolean; drives: boolean } {
+    const pause = !this.holds.active;
+    this.holds.press(pointerId);
+    const drives = this.dragPointer === null;
+    if (drives) this.dragPointer = pointerId;
+    return { pause, drives };
+  }
+
+  /** Whether this pointer drives the current drag. */
+  drives(pointerId: number): boolean {
+    return this.dragPointer === pointerId;
+  }
+
+  /**
+   * Records a release. `resume` is true once no finger is left on the toast,
+   * `endsDrag` when this pointer was driving the drag. Null for a pointer that
+   * was not pressing the toast.
+   */
+  up(pointerId: number): { resume: boolean; endsDrag: boolean } | null {
+    if (!this.holds.has(pointerId)) return null;
+    const endsDrag = this.dragPointer === pointerId;
+    if (endsDrag) this.dragPointer = null;
+    return { resume: this.holds.release(pointerId), endsDrag };
+  }
+
+  get active(): boolean {
+    return this.holds.active;
+  }
+
+  clear(): void {
+    this.holds.clear();
+    this.dragPointer = null;
   }
 }

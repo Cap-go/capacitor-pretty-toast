@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  BodyPresses,
   PausableCountdown,
   PointerHolds,
   SWIPE_DISTANCE_THRESHOLD,
@@ -106,5 +107,48 @@ describe('PointerHolds', () => {
     holds.clear();
     expect(holds.active).toBe(false);
     expect(holds.release(1)).toBe(false);
+  });
+});
+
+describe('BodyPresses', () => {
+  test('a second finger keeps the countdown paused after the first lifts', () => {
+    const presses = new BodyPresses();
+    expect(presses.down(1)).toEqual({ pause: true, drives: true });
+    expect(presses.down(2)).toEqual({ pause: false, drives: false });
+    expect(presses.up(1)).toEqual({ resume: false, endsDrag: true });
+    expect(presses.active).toBe(true);
+    expect(presses.up(2)).toEqual({ resume: true, endsDrag: false });
+    expect(presses.active).toBe(false);
+  });
+
+  test('only the first finger drives the drag; the others cannot end it', () => {
+    const presses = new BodyPresses();
+    presses.down(1);
+    presses.down(2);
+    expect(presses.drives(1)).toBe(true);
+    expect(presses.drives(2)).toBe(false);
+    expect(presses.up(2)).toEqual({ resume: false, endsDrag: false });
+    expect(presses.drives(1)).toBe(true);
+    expect(presses.up(1)).toEqual({ resume: true, endsDrag: true });
+  });
+
+  test('a finger pressed while another still holds does not start a new drag', () => {
+    const presses = new BodyPresses();
+    presses.down(1);
+    presses.down(2);
+    presses.up(1);
+    expect(presses.down(3)).toEqual({ pause: false, drives: true });
+    expect(presses.up(2)).toEqual({ resume: false, endsDrag: false });
+    expect(presses.up(3)).toEqual({ resume: true, endsDrag: true });
+  });
+
+  test('releases from unknown pointers or after clear are ignored', () => {
+    const presses = new BodyPresses();
+    expect(presses.up(9)).toBeNull();
+    presses.down(1);
+    presses.clear();
+    expect(presses.active).toBe(false);
+    expect(presses.up(1)).toBeNull();
+    expect(presses.down(4)).toEqual({ pause: true, drives: true });
   });
 });
