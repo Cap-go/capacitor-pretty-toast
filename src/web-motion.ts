@@ -100,3 +100,30 @@ export class PausableCountdown {
     }, this.remaining);
   }
 }
+
+/**
+ * The pointers currently holding a control down. Several fingers can press the
+ * same button at once; the hold only ends when the last of them lifts.
+ */
+export class PointerHolds {
+  private readonly ids = new Set<number>();
+
+  /** Records a press. */
+  press(pointerId: number): void {
+    this.ids.add(pointerId);
+  }
+
+  /** Records a release; true when that was the last pointer still down. */
+  release(pointerId: number): boolean {
+    if (!this.ids.delete(pointerId)) return false;
+    return this.ids.size === 0;
+  }
+
+  get active(): boolean {
+    return this.ids.size > 0;
+  }
+
+  clear(): void {
+    this.ids.clear();
+  }
+}

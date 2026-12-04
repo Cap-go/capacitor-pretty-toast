@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { PausableCountdown, SWIPE_DISTANCE_THRESHOLD, dragOffset, rubberBand, shouldSwipeDismiss } from './web-motion';
+import {
+  PausableCountdown,
+  PointerHolds,
+  SWIPE_DISTANCE_THRESHOLD,
+  dragOffset,
+  rubberBand,
+  shouldSwipeDismiss,
+} from './web-motion';
 
 describe('web motion helpers', () => {
   test('dragging up follows the finger 1:1', () => {
@@ -71,5 +78,33 @@ describe('PausableCountdown', () => {
     countdown.cancel();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(elapsed).toBe(0);
+  });
+});
+
+describe('PointerHolds', () => {
+  test('overlapping presses only end the hold when the last pointer lifts', () => {
+    const holds = new PointerHolds();
+    holds.press(1);
+    holds.press(2);
+    expect(holds.release(1)).toBe(false);
+    expect(holds.active).toBe(true);
+    expect(holds.release(2)).toBe(true);
+    expect(holds.active).toBe(false);
+  });
+
+  test('a release from a pointer that is not held does not end the hold', () => {
+    const holds = new PointerHolds();
+    expect(holds.release(7)).toBe(false);
+    holds.press(1);
+    expect(holds.release(7)).toBe(false);
+    expect(holds.active).toBe(true);
+  });
+
+  test('clear drops every hold, so a stale release does not resume anything', () => {
+    const holds = new PointerHolds();
+    holds.press(1);
+    holds.clear();
+    expect(holds.active).toBe(false);
+    expect(holds.release(1)).toBe(false);
   });
 });

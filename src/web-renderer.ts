@@ -5,6 +5,7 @@ import {
   ENTER_MS,
   EXIT_MS,
   PausableCountdown,
+  PointerHolds,
   REDUCED_MOTION_MS,
   SNAP_BACK_MS,
   TAP_SLOP,
@@ -57,7 +58,7 @@ export class WebToastRenderer {
   /** Tracked from mouse pointer events; `:hover` can also match during a touch and would never clear. */
   private mouseOver = false;
   /** Pointer currently holding the action button, so a re-armed countdown stays paused. */
-  private actionPointerId: number | null = null;
+  private readonly actionPointers = new PointerHolds();
 
   constructor(private readonly events: WebToastRendererEvents) {
     if (typeof document !== 'undefined') {
@@ -296,14 +297,16 @@ export class WebToastRenderer {
       actionChip.style.transform = 'scale(0.97)';
       this.countdown?.pause('action');
       const pointerId = event.pointerId;
-      this.actionPointerId = pointerId;
+      this.actionPointers.press(pointerId);
       const releaseAction = (releaseEvent: PointerEvent) => {
-        // Only the finger that pressed the button ends the hold.
+        // Only the finger that pressed the button ends its own hold, and the
+        // countdown resumes once no finger is left on the button.
         if (releaseEvent.pointerId !== pointerId) return;
         window.removeEventListener('pointerup', releaseAction, true);
         window.removeEventListener('pointercancel', releaseAction, true);
-        if (this.actionPointerId === pointerId) this.actionPointerId = null;
-        this.countdown?.resume('action');
+        if (this.actionPointers.release(pointerId)) {
+          this.countdown?.resume('action');
+        }
       };
       // Listen on window so a release outside the button also resumes the timer.
       window.addEventListener('pointerup', releaseAction, true);
@@ -444,7 +447,7 @@ export class WebToastRenderer {
     if (typeof document !== 'undefined' && document.hidden) countdown.pause('hidden');
     if (this.drag) countdown.pause('press');
     if (this.mouseOver) countdown.pause('hover');
-    if (this.actionPointerId !== null) countdown.pause('action');
+    if (this.actionPointers.active) countdown.pause('action');
   }
 
   private startExit(autoDismissed: boolean, fromOffsetY = 0): void {
@@ -468,7 +471,7 @@ export class WebToastRenderer {
         this.drag = null;
         // Removing the element fires no pointerleave; the next toast starts un-hovered.
         this.mouseOver = false;
-        this.actionPointerId = null;
+        this.actionPointers.clear();
         if (this.root?.isConnected) {
           this.root.remove();
         }
