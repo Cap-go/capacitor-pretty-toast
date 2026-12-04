@@ -39,12 +39,12 @@ class ToastGestureHandler(
                     touchStartY = event.rawY
                     pillTranslationYOnDown = pill.translationY
                     velocityTracker?.recycle()
-                    velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                    velocityTracker = VelocityTracker.obtain().also { addScreenSample(it, event) }
                     onTouchStart()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    velocityTracker?.addMovement(event)
+                    velocityTracker?.let { addScreenSample(it, event) }
                     if (enableSwipeDismiss) {
                         val dy = event.rawY - touchStartY
                         animator.applyDrag(dy, pillTranslationYOnDown)
@@ -53,7 +53,7 @@ class ToastGestureHandler(
                 }
                 MotionEvent.ACTION_UP -> {
                     val tracker = velocityTracker
-                    tracker?.addMovement(event)
+                    tracker?.let { addScreenSample(it, event) }
                     tracker?.computeCurrentVelocity(1000)
                     val velocityY = tracker?.yVelocity ?: 0f
                     recycleTracker()
@@ -82,6 +82,19 @@ class ToastGestureHandler(
                 else -> false
             }
         }
+    }
+
+    /**
+     * Feeds the tracker screen coordinates. The event's own x/y are relative to
+     * the pill, which moves with the finger while dragging, so view-local
+     * samples would cancel most of the motion and a quick flick would read as
+     * near-zero velocity.
+     */
+    private fun addScreenSample(tracker: VelocityTracker, event: MotionEvent) {
+        val screenEvent = MotionEvent.obtain(event)
+        screenEvent.offsetLocation(event.rawX - event.x, event.rawY - event.y)
+        tracker.addMovement(screenEvent)
+        screenEvent.recycle()
     }
 
     private fun recycleTracker() {

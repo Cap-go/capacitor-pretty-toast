@@ -19,6 +19,9 @@ import UIKit
     var autoDismissDeadline: Date?
     var autoDismissRemaining: TimeInterval?
     var autoDismissPauseReasons = Set<String>()
+    /// Bumped whenever the countdown is (re)scheduled, paused or cancelled, so a
+    /// timer block that was already queued can tell it is stale.
+    var autoDismissGeneration = 0
     // What the last show/update announced and which haptic it played, so an
     // update re-announces / re-buzzes only when the toast actually changed.
     var lastAnnouncement = ""

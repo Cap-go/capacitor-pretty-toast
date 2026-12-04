@@ -10,6 +10,9 @@ struct PrettyToastView: View {
     /// True while a finger is down; mirrored to the window so the timer pauses.
     /// A @GestureState also resets if the system cancels the touch.
     @GestureState private var isTouching = false
+    /// Set once the finger leaves the tap slop, so a drag that returns to its
+    /// starting point is still not treated as a tap.
+    @State private var leftTapSlop = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -49,14 +52,21 @@ struct PrettyToastView: View {
                 .updating($dragOffset) { value, offset, _ in
                     offset = window.enableSwipeDismiss ? PrettyToastDrag.offset(for: value.translation.height) : 0
                 }
+                .onChanged { value in
+                    if !leftTapSlop && !PrettyToastDrag.isTap(value.translation) {
+                        leftTapSlop = true
+                    }
+                }
                 .onEnded { value in
                     let translation = value.translation
+                    let wasDrag = leftTapSlop || !PrettyToastDrag.isTap(translation)
+                    leftTapSlop = false
                     if window.enableSwipeDismiss && PrettyToastDrag.shouldDismiss(
                         translation: translation.height,
                         predictedEndTranslation: value.predictedEndTranslation.height
                     ) {
                         window.swipeDismissRequested = true
-                    } else if PrettyToastDrag.isTap(translation) {
+                    } else if !wasDrag {
                         window.wasTapped = true
                     }
                 }
@@ -102,7 +112,9 @@ struct PrettyToastView: View {
             .ignoresSafeArea()
             .coordinateSpace(name: "overlayWindow")
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .bouncy(duration: 0.3, extraBounce: 0), value: isExpanded)
-            .modifier(InteractionMirror(isTouching: isTouching, window: window))
+            .modifier(InteractionMirror(isTouching: isTouching, window: window) {
+                leftTapSlop = false
+            })
         }
     }
 

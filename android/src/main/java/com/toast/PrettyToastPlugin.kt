@@ -13,6 +13,9 @@ class PrettyToastPlugin : Plugin() {
     private var overlay: ToastOverlay? = null
     private var overlayActivity: Activity? = null
     private var currentToastId: String? = null
+    // Tracked here because the activity can pause before the first toast
+    // creates an overlay; a new overlay must start with its timer paused.
+    private var isInBackground = false
 
     @PluginMethod
     fun showCurrentToast(call: PluginCall) {
@@ -93,11 +96,13 @@ class PrettyToastPlugin : Plugin() {
 
     // A toast should not time out while the app is in the background and unseen.
     override fun handleOnPause() {
-        overlay?.pauseAutoDismiss("background")
+        isInBackground = true
+        overlay?.pauseAutoDismiss(BACKGROUND_PAUSE_REASON)
     }
 
     override fun handleOnResume() {
-        overlay?.resumeAutoDismiss("background")
+        isInBackground = false
+        overlay?.resumeAutoDismiss(BACKGROUND_PAUSE_REASON)
     }
 
     override fun handleOnDestroy() {
@@ -135,6 +140,7 @@ class PrettyToastPlugin : Plugin() {
                         notifyListeners("toastActionPress", JSObject().put("id", toastId))
                     }
                 }
+                if (isInBackground) pauseAutoDismiss(BACKGROUND_PAUSE_REASON)
             }
         }
 
@@ -192,6 +198,10 @@ class PrettyToastPlugin : Plugin() {
         val components = content.split(",").map { it.trim() }
         val alpha = (components[3].toFloat() * 255).toInt().coerceIn(0, 255)
         return Color.argb(alpha, components[0].toInt(), components[1].toInt(), components[2].toInt())
+    }
+
+    private companion object {
+        const val BACKGROUND_PAUSE_REASON = "background"
     }
 }
 

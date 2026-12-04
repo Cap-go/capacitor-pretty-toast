@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.LruCache
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
@@ -246,8 +247,11 @@ class ToastOverlay(activity: Activity) {
     }
 
     private fun announceIfChanged(built: ToastViewFactory.Built, announcement: String) {
-        if (announcement.isEmpty() || announcement == lastAnnouncement) return
+        if (announcement == lastAnnouncement) return
+        // Remember an empty announcement too, so restoring the previous text
+        // afterwards counts as a change and is announced again.
         lastAnnouncement = announcement
+        if (announcement.isEmpty()) return
         @Suppress("DEPRECATION")
         built.pill.announceForAccessibility(announcement)
     }
@@ -577,6 +581,16 @@ class ToastOverlay(activity: Activity) {
             onTouchStart = { pauseAutoDismiss(TOUCH_PAUSE_REASON) },
             onTouchEnd = { resumeAutoDismiss(TOUCH_PAUSE_REASON) },
         ).install(built.pill)
+        // The action chip consumes its own touches, so the pill never sees them:
+        // hold the countdown while it is pressed too. Returning false keeps the
+        // chip's own click and ripple handling.
+        built.actionButton.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> pauseAutoDismiss(ACTION_PAUSE_REASON)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> resumeAutoDismiss(ACTION_PAUSE_REASON)
+            }
+            false
+        }
         // A real click listener (fired by the gesture handler's tap and by
         // TalkBack's double-tap) so the pill is announced as actionable.
         built.pill.setOnClickListener { onPress?.invoke() }
@@ -608,6 +622,7 @@ class ToastOverlay(activity: Activity) {
     companion object {
         private const val STATUS_BAR_RESTORE_GRACE_MS = 250L
         private const val TOUCH_PAUSE_REASON = "touch"
+        private const val ACTION_PAUSE_REASON = "action"
         private const val MIN_RESUMED_DISMISS_MS = 1000L
         // Fallback decode target if the ImageView layout params are WRAP/MATCH.
         private const val DEFAULT_ICON_TARGET_PX = 128

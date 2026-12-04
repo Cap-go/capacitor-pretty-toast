@@ -24,6 +24,7 @@ extension ToastManager {
     }
 
     func cancelTimer() {
+        autoDismissGeneration &+= 1
         autoDismissTimer?.invalidate()
         autoDismissTimer = nil
         autoDismissDeadline = nil
@@ -48,6 +49,8 @@ extension ToastManager {
     func scheduleAutoDismissTimer() {
         guard let remaining = autoDismissRemaining else { return }
         autoDismissTimer?.invalidate()
+        autoDismissGeneration &+= 1
+        let generation = autoDismissGeneration
         autoDismissDeadline = Date().addingTimeInterval(remaining)
         // `.common` mode, like the backdrop sampler: `.default`-mode timers are
         // suspended for as long as the run loop is in `.tracking` mode, which
@@ -56,7 +59,12 @@ extension ToastManager {
         // jamming every later toast behind it in the queue.
         let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
-                self?.dismiss(automatic: true)
+                // The block may have been queued just before a pause, a cancel or a
+                // re-arm from update(); only the current, unpaused countdown dismisses.
+                guard let self,
+                      generation == self.autoDismissGeneration,
+                      self.autoDismissPauseReasons.isEmpty else { return }
+                self.dismiss(automatic: true)
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -66,6 +74,7 @@ extension ToastManager {
     func pauseAutoDismiss(reason: String) {
         autoDismissPauseReasons.insert(reason)
         guard let timer = autoDismissTimer, let deadline = autoDismissDeadline else { return }
+        autoDismissGeneration &+= 1
         timer.invalidate()
         autoDismissTimer = nil
         autoDismissDeadline = nil
@@ -81,8 +90,11 @@ extension ToastManager {
     }
 
     func announceIfChanged(_ announcement: String) {
-        guard !announcement.isEmpty, announcement != lastAnnouncement else { return }
+        guard announcement != lastAnnouncement else { return }
+        // Remember an empty announcement too, so restoring the previous text
+        // afterwards counts as a change and is announced again.
         lastAnnouncement = announcement
+        guard !announcement.isEmpty else { return }
         UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 

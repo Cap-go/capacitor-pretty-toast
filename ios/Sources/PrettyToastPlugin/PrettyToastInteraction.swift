@@ -28,17 +28,26 @@ enum PrettyToastDrag {
 struct InteractionMirror: ViewModifier {
     let isTouching: Bool
     let window: PassThroughWindow
+    /// Called when a new touch lands, to reset per-gesture state.
+    var onTouchBegan: () -> Void = {}
 
     func body(content: Content) -> some View {
         if #available(iOS 17, *) {
             content.onChange(of: isTouching) { _, touching in
-                window.isInteracting = touching
+                apply(touching)
             }
         } else {
             content.onChange(of: isTouching) { touching in
-                window.isInteracting = touching
+                apply(touching)
             }
         }
+    }
+
+    private func apply(_ touching: Bool) {
+        if touching {
+            onTouchBegan()
+        }
+        window.isInteracting = touching
     }
 }
 

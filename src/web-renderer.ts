@@ -31,7 +31,9 @@ interface WebToastRendererEvents {
 interface DragState {
   pointerId: number;
   startY: number;
+  /** On-screen Y when the drag actually started (past tap slop), and the finger Y at that moment. */
   originY: number;
+  baseY: number;
   lastY: number;
   lastTime: number;
   velocityY: number;
@@ -52,6 +54,8 @@ export class WebToastRenderer {
   private exitTimer: ReturnType<typeof setTimeout> | null = null;
   private drag: DragState | null = null;
   private suppressNextClick = false;
+  /** Tracked from mouse pointer events; `:hover` can also match during a touch and would never clear. */
+  private mouseOver = false;
 
   constructor(private readonly events: WebToastRendererEvents) {
     if (typeof document !== 'undefined') {
@@ -184,10 +188,14 @@ export class WebToastRenderer {
     disableNativeTouchChrome(root);
 
     root.addEventListener('pointerenter', (event) => {
-      if (event.pointerType === 'mouse') this.countdown?.pause('hover');
+      if (event.pointerType !== 'mouse') return;
+      this.mouseOver = true;
+      this.countdown?.pause('hover');
     });
-    root.addEventListener('pointerleave', (event) => {
-      if (event.pointerType === 'mouse') this.countdown?.resume('hover');
+    root.addEventListener('pointerleave', () => {
+      // Release for every pointer type so no hover pause can outlive the pointer.
+      this.mouseOver = false;
+      this.countdown?.resume('hover');
     });
     root.addEventListener('pointerdown', (event) => this.handlePointerDown(event));
     root.addEventListener('pointermove', (event) => this.handlePointerMove(event));
@@ -280,8 +288,19 @@ export class WebToastRenderer {
       actionChip.style.transform = '';
     };
     actionButton.addEventListener('pointerdown', (event) => {
+      // Not a drag source: keep the event away from the root's swipe handling,
+      // but still hold the countdown while the button is pressed.
       event.stopPropagation();
       actionChip.style.transform = 'scale(0.97)';
+      this.countdown?.pause('action');
+      const releaseAction = () => {
+        window.removeEventListener('pointerup', releaseAction, true);
+        window.removeEventListener('pointercancel', releaseAction, true);
+        this.countdown?.resume('action');
+      };
+      // Listen on window so a release outside the button also resumes the timer.
+      window.addEventListener('pointerup', releaseAction, true);
+      window.addEventListener('pointercancel', releaseAction, true);
     });
     actionButton.addEventListener('pointerup', release);
     actionButton.addEventListener('pointerleave', release);
@@ -417,7 +436,7 @@ export class WebToastRenderer {
     this.countdown = countdown;
     if (typeof document !== 'undefined' && document.hidden) countdown.pause('hidden');
     if (this.drag) countdown.pause('press');
-    if (this.root?.matches?.(':hover')) countdown.pause('hover');
+    if (this.mouseOver) countdown.pause('hover');
   }
 
   private startExit(autoDismissed: boolean, fromOffsetY = 0): void {
@@ -439,6 +458,8 @@ export class WebToastRenderer {
         this.exitTimer = null;
         this.clearCountdown();
         this.drag = null;
+        // Removing the element fires no pointerleave; the next toast starts un-hovered.
+        this.mouseOver = false;
         if (this.root?.isConnected) {
           this.root.remove();
         }
@@ -476,7 +497,8 @@ export class WebToastRenderer {
     this.drag = {
       pointerId: event.pointerId,
       startY: event.clientY,
-      originY: this.currentTranslateY(),
+      originY: 0,
+      baseY: event.clientY,
       lastY: event.clientY,
       lastTime: event.timeStamp,
       velocityY: 0,
@@ -499,14 +521,20 @@ export class WebToastRenderer {
     drag.lastTime = event.timeStamp;
 
     const deltaY = event.clientY - drag.startY;
-    if (!drag.moved && Math.abs(deltaY) > TAP_SLOP) drag.moved = true;
+    if (!drag.moved && Math.abs(deltaY) > TAP_SLOP) {
+      drag.moved = true;
+      // Sample the live position only now: the entrance may still have been
+      // running between pointerdown and here, so an earlier sample would jump back.
+      drag.originY = this.currentTranslateY();
+      drag.baseY = event.clientY;
+    }
     if (!drag.moved || !this.current?.enableSwipeDismiss) return;
 
-    // Follow the finger 1:1 toward the dismiss edge, rubber-band the other way.
-    // Starting from the live position (originY) lets a grab interrupt the entrance.
+    // Follow the finger 1:1 toward the dismiss edge, rubber-band the other way,
+    // starting from the live position so a grab interrupts the entrance.
     this.root.style.transition = 'none';
     this.root.style.opacity = '1';
-    this.root.style.transform = this.transformAt(`${drag.originY + dragOffset(deltaY)}px`, 1);
+    this.root.style.transform = this.transformAt(`${drag.originY + dragOffset(event.clientY - drag.baseY)}px`, 1);
   }
 
   private handlePointerUp(event: PointerEvent, cancelled: boolean): void {
@@ -525,7 +553,7 @@ export class WebToastRenderer {
 
     if (!cancelled && drag.moved && this.current?.enableSwipeDismiss && shouldSwipeDismiss(deltaY, velocityY)) {
       this.clearCountdown();
-      this.startExit(false, drag.originY + dragOffset(deltaY));
+      this.startExit(false, drag.originY + dragOffset(event.clientY - drag.baseY));
       return;
     }
 
