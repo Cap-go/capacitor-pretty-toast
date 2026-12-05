@@ -16,10 +16,14 @@ struct PrettyToastView: View {
     /// When the current touch landed, so a long hold is not mistaken for a tap.
     @State private var touchStart: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         GeometryReader { proxy in
-            let safeArea = window.resolvedSafeAreaInsets(geometryInsets: proxy.safeAreaInsets)
+            let safeArea = window.resolvedSafeAreaInsets(
+                geometryInsets: proxy.safeAreaInsets,
+                layoutDirection: layoutDirection
+            )
             // The reader sits inside the safe area; the pill is laid out in the
             // full window, so add the insets back.
             let fullSize = CGSize(
@@ -32,7 +36,7 @@ struct PrettyToastView: View {
                 safeArea: safeArea,
                 measuredContentHeight: measuredContentHeight,
                 useDynamicIsland: window.useDynamicIsland
-            ))
+            ), dragOffset: dragOffset)
 
             // Reduce Motion: keep the pill at its expanded size and cross-fade it
             // instead of morphing it out of the island / sliding it in.
@@ -106,7 +110,7 @@ struct PrettyToastView: View {
                     .contentShape(Rectangle())
                     .gesture(dismissGesture)
                     .offset(
-                        x: layout.centerX - fullSize.width / 2,
+                        x: layout.horizontalOffset(fullWidth: fullSize.width, layoutDirection: layoutDirection),
                         y: layout.hasDynamicIsland ? (showsExpandedGeometry ? layout.expandedTopOffset : layout.topOffset) : 0
                     )
                     .offset(y: dragOffset)

@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// Size of the Dynamic Island the compact pill collapses onto.
@@ -124,5 +125,24 @@ struct PrettyToastLayout {
     /// touches inside it.
     var expandedFrame: CGRect {
         CGRect(x: centerX - expandedWidth / 2, y: expandedTop, width: expandedWidth, height: expandedHeight)
+    }
+
+    /// The SwiftUI `offset(x:)` that puts the pill's centre at `centerX`.
+    /// The layout is in physical coordinates, but SwiftUI mirrors horizontal
+    /// offsets in a right-to-left layout, so flip it back there.
+    func horizontalOffset(fullWidth: CGFloat, layoutDirection: LayoutDirection) -> CGFloat {
+        let offset = centerX - fullWidth / 2
+        return layoutDirection == .rightToLeft ? -offset : offset
+    }
+
+    /// Converts SwiftUI's leading/trailing insets to physical left/right ones.
+    static func physicalInsets(_ insets: EdgeInsets, layoutDirection: LayoutDirection) -> UIEdgeInsets {
+        let isRightToLeft = layoutDirection == .rightToLeft
+        return UIEdgeInsets(
+            top: insets.top,
+            left: isRightToLeft ? insets.trailing : insets.leading,
+            bottom: insets.bottom,
+            right: isRightToLeft ? insets.leading : insets.trailing
+        )
     }
 }

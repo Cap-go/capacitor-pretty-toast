@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import SwiftUI
 import UIKit
 @testable import PrettyToastPlugin
 
@@ -131,6 +132,18 @@ final class PrettyToastPluginTests: XCTestCase {
         XCTAssertEqual(frame.minY, layout.expandedTopOffset)
     }
 
+    func testHitFrameFollowsTheDraggedPill() {
+        let layout = PrettyToastLayout(
+            size: CGSize(width: 402, height: 874),
+            safeArea: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0),
+            measuredContentHeight: 0,
+            useDynamicIsland: true
+        )
+        let window = PassThroughWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        _ = window.recordingHitFrame(of: layout, dragOffset: -30)
+        XCTAssertEqual(window.toastHitFrame, layout.expandedFrame.offsetBy(dx: 0, dy: -30))
+    }
+
     func testSideCutoutKeepsPillInsideSafeArea() {
         // Foldable cover screen with the camera on the right edge.
         let layout = PrettyToastLayout(
@@ -142,6 +155,29 @@ final class PrettyToastPluginTests: XCTestCase {
         XCTAssertFalse(layout.hasDynamicIsland)
         XCTAssertLessThanOrEqual(layout.expandedFrame.maxX, 466 - 60)
         XCTAssertGreaterThanOrEqual(layout.expandedFrame.minX, 0)
+    }
+
+    func testRightToLeftHitFrameMatchesMirroredPill() {
+        // Cover screen, camera on the physical right. In RTL that is the leading edge.
+        let width: CGFloat = 466
+        let insets = EdgeInsets(top: 0, leading: 84, bottom: 34, trailing: 0)
+        let safeArea = PrettyToastLayout.physicalInsets(insets, layoutDirection: .rightToLeft)
+        XCTAssertEqual(safeArea.right, 84)
+        XCTAssertEqual(safeArea.left, 0)
+
+        let layout = PrettyToastLayout(
+            size: CGSize(width: width, height: 678),
+            safeArea: safeArea,
+            measuredContentHeight: 0,
+            useDynamicIsland: true
+        )
+        XCTAssertLessThanOrEqual(layout.expandedFrame.maxX, width - 84)
+
+        // SwiftUI mirrors offset(x:) in RTL; the physical centre must still be the hit frame's.
+        let swiftUIOffset = layout.horizontalOffset(fullWidth: width, layoutDirection: .rightToLeft)
+        XCTAssertEqual(width / 2 - swiftUIOffset, layout.expandedFrame.midX, accuracy: 0.001)
+        let ltrOffset = layout.horizontalOffset(fullWidth: width, layoutDirection: .leftToRight)
+        XCTAssertEqual(width / 2 + ltrOffset, layout.expandedFrame.midX, accuracy: 0.001)
     }
 
     func testWideScreensCapThePillWidth() {

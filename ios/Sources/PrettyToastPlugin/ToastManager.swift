@@ -7,7 +7,7 @@ import UIKit
 // swiftlint:disable function_parameter_count
 @objc public class ToastManager: NSObject {
     var overlayWindow: PassThroughWindow?
-    private var hostingController: CustomHostingView?
+    private(set) var hostingController: CustomHostingView?
     var autoDismissTimer: Timer?
     private var dismissCancellable: AnyCancellable?
     private var swipeDismissCancellable: AnyCancellable?
@@ -36,11 +36,12 @@ import UIKit
     fileprivate var foregroundObserver: NSObjectProtocol?
     fileprivate var resignActiveObserver: NSObjectProtocol?
 
+    /// The first toast after launch waits out `firstShowDelay` before it is
+    /// presented (see `ToastManager+Presentation.swift`). Set while it waits.
+    var pendingPresentation: DispatchWorkItem?
+    var pendingSettings: ToastPresentationSettings?
+
     /// Called once the collapse finished. The flag is true when the toast timed out.
-    /// Time for a brand-new overlay window to put its collapsed state on screen
-    /// before the first toast expands. Only the first toast after launch waits.
-    /// 50 ms was not enough on the iOS 26.5 simulator; 250 ms morphs every time.
-    private static let firstShowDelay: TimeInterval = 0.25
 
     @objc public var onDismiss: ((Bool) -> Void)?
     @objc public var onPress: (() -> Void)?
@@ -93,36 +94,16 @@ import UIKit
 
         loadCustomIconIfNeeded(uri: iconUri)
 
-        let present = { [weak self] in
-            guard let self, let overlayWindow = self.overlayWindow else { return }
-            overlayWindow.isHidden = false
-            overlayWindow.isPresented = true
-            if !disableBackdropSampling {
-                overlayWindow.startBackdropSampling()
-            }
-            self.cancelStatusBarRestore()
-            self.hostingController?.isStatusBarHidden = true
-            overlayWindow.makeKey()
+        let settings = ToastPresentationSettings(
+            icon: icon,
+            duration: duration,
+            autoDismiss: autoDismiss,
+            disableBackdropSampling: disableBackdropSampling,
+            accessibilityAnnouncement: accessibilityAnnouncement,
+            haptics: haptics
+        )
 
-            self.armAutoDismiss(autoDismiss: autoDismiss, duration: duration)
-
-            self.lastAnnouncement = ""
-            self.announceIfChanged(accessibilityAnnouncement)
-            self.lastFeedback = nil
-            self.playFeedbackIfChanged(for: icon, enabled: haptics)
-        }
-
-        if isFirstShow {
-            // A new window has never drawn the collapsed pill. Show it collapsed
-            // and let SwiftUI commit that frame first, otherwise the first toast
-            // after launch pops in instead of growing out of the island.
-            overlayWindow.isHidden = false
-            hostingController?.view.setNeedsLayout()
-            hostingController?.view.layoutIfNeeded()
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstShowDelay, execute: present)
-        } else {
-            present()
-        }
+        schedulePresentation(settings, isFirstShow: isFirstShow)
     }
 
     @objc public func update(
@@ -139,7 +120,8 @@ import UIKit
         accessibilityAnnouncement: String,
         haptics: Bool
     ) {
-        guard let overlayWindow, overlayWindow.isPresented else { return }
+        let isPending = pendingPresentation != nil
+        guard let overlayWindow, overlayWindow.isPresented || isPending else { return }
 
         let (primary, secondary) = iconColors(for: icon)
         let accent = accentColor.map { Color($0) }
@@ -163,6 +145,19 @@ import UIKit
 
         loadCustomIconIfNeeded(uri: iconUri)
 
+        if isPending {
+            // Still waiting out the first-show delay: present with this state.
+            pendingSettings = ToastPresentationSettings(
+                icon: icon,
+                duration: duration,
+                autoDismiss: autoDismiss,
+                disableBackdropSampling: disableBackdropSampling,
+                accessibilityAnnouncement: accessibilityAnnouncement,
+                haptics: haptics
+            )
+            return
+        }
+
         if disableBackdropSampling {
             overlayWindow.stopBackdropSampling()
         } else if overlayWindow.isPresented {
@@ -182,6 +177,8 @@ import UIKit
 
     func dismiss(automatic: Bool) {
         cancelTimer()
+
+        if cancelPendingPresentation(automatic: automatic) { return }
 
         guard let overlayWindow, overlayWindow.isPresented, !isDismissing else { return }
         isDismissing = true
@@ -367,7 +364,7 @@ import UIKit
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
-    private func cancelStatusBarRestore() {
+    func cancelStatusBarRestore() {
         statusBarRestoreWorkItem?.cancel()
         statusBarRestoreWorkItem = nil
     }
@@ -475,7 +472,7 @@ extension ToastManager {
         }
     }
 
-    fileprivate func hideOverlayIfIdle() {
+    func hideOverlayIfIdle() {
         guard let overlayWindow, !overlayWindow.isPresented else { return }
         overlayWindow.isHidden = true
     }

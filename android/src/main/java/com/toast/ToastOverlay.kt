@@ -401,10 +401,15 @@ class ToastOverlay(activity: Activity) {
         val density = Density.from(activity.resources)
         val info = CutoutDetector.detect(activity, decorView, useDynamicIsland = useDynamicIslandProp)
 
+        val settle = isShowing && !isDismissing
+        // An entrance or snap-back corner animation would overwrite the resting
+        // corners on its next frame. Dismissal keeps its own so it can finish.
+        if (settle) cutoutAnimator?.cancelPendingCallbacks()
+
         ToastViewFactory(activity, density).applyGeometry(built, info)
         cutoutAnimator?.updateGeometry(info, built.expandedCornerRadius)
 
-        if (isShowing && !isDismissing) {
+        if (settle) {
             // Settle a visible toast at its new resting size.
             built.pill.animate().cancel()
             built.content.animate().cancel()

@@ -44,18 +44,17 @@ class PassThroughWindow: UIWindow, ObservableObject {
     /// Stores the layout's pill frame for `point(inside:)` and passes the
     /// layout through. A plain property write, so calling it while the view
     /// renders does not invalidate the view.
-    func recordingHitFrame(of layout: PrettyToastLayout) -> PrettyToastLayout {
-        toastHitFrame = layout.expandedFrame
+    /// - Parameter dragOffset: the pill's current vertical drag offset, so the
+    ///   hit frame follows the pill while it is dragged.
+    func recordingHitFrame(of layout: PrettyToastLayout, dragOffset: CGFloat = 0) -> PrettyToastLayout {
+        toastHitFrame = layout.expandedFrame.offsetBy(dx: 0, dy: dragOffset)
         return layout
     }
 
-    func resolvedSafeAreaInsets(geometryInsets: EdgeInsets) -> UIEdgeInsets {
-        let geometrySafeArea = UIEdgeInsets(
-            top: geometryInsets.top,
-            left: geometryInsets.leading,
-            bottom: geometryInsets.bottom,
-            right: geometryInsets.trailing
-        )
+    /// The window's safe-area insets in physical (left/right) terms.
+    /// `geometryInsets` are leading/trailing, which swap sides in RTL.
+    func resolvedSafeAreaInsets(geometryInsets: EdgeInsets, layoutDirection: LayoutDirection) -> UIEdgeInsets {
+        let geometrySafeArea = PrettyToastLayout.physicalInsets(geometryInsets, layoutDirection: layoutDirection)
 
         // Never read this window's own `safeAreaInsets` here: this runs inside
         // the hosting view's layout, and asking the overlay window for its insets
