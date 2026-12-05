@@ -30,6 +30,7 @@ import com.toast.ui.IconMapper
 import com.toast.ui.ToastViewFactory
 import com.toast.util.Density
 import com.toast.util.StatusBarController
+import com.toast.util.ToastGeometry
 import com.toast.util.ToastConstants.DISMISS_CALLBACK_BUFFER_MS
 
 /**
@@ -56,6 +57,8 @@ class ToastOverlay(activity: Activity) {
     // rotation, multi-window). The activity handles those config changes
     // itself, so the overlay is not rebuilt and would keep stale geometry.
     private var layoutListener: View.OnLayoutChangeListener? = null
+    /** Keeps the action button's expanded touch target in step with its layout. */
+    private var actionHitAreaListener: View.OnLayoutChangeListener? = null
     private var animator: ToastAnimator? = null
     private var cutoutAnimator: CutoutMorphAnimator? = null
     private var isCutoutMorph = false
@@ -329,6 +332,8 @@ class ToastOverlay(activity: Activity) {
         val decorView = activity?.window?.decorView as? ViewGroup
         layoutListener?.let { decorView?.removeOnLayoutChangeListener(it) }
         layoutListener = null
+        actionHitAreaListener?.let { views?.actionButton?.removeOnLayoutChangeListener(it) }
+        actionHitAreaListener = null
         views?.container?.let { decorView?.removeView(it) }
 
         imageLoader.shutdownNow()
@@ -521,19 +526,34 @@ class ToastOverlay(activity: Activity) {
      * parent grows the touchable area to the 48dp Material minimum without
      * changing the layout.
      */
+    /**
+     * Grows the action button's touch target to 48dp with a [TouchDelegate] on
+     * its parent. The rectangle is recomputed from the button's bounds after
+     * every layout pass that moves or resizes it (first show, label change,
+     * fold, unfold, rotation), so it never lags behind a resize.
+     */
     private fun expandActionHitArea(built: ToastViewFactory.Built) {
         val button = built.actionButton
-        val parent = built.content
-        parent.post {
-            if (button.visibility != View.VISIBLE) return@post
-            val minTarget = Density.from(button.resources).dpInt(48f)
-            val rect = Rect()
-            button.getHitRect(rect)
-            val extraY = ((minTarget - rect.height()) / 2).coerceAtLeast(0)
-            val extraX = ((minTarget - rect.width()) / 2).coerceAtLeast(0)
-            rect.inset(-extraX, -extraY)
-            parent.touchDelegate = TouchDelegate(rect, button)
+        if (actionHitAreaListener == null) {
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                applyActionTouchDelegate(button, built.content)
+            }
+            button.addOnLayoutChangeListener(listener)
+            actionHitAreaListener = listener
         }
+        // Already laid out at its final bounds: apply now. Otherwise the
+        // listener applies it once the pending layout pass has run.
+        if (button.isLaidOut && !button.isLayoutRequested) applyActionTouchDelegate(button, built.content)
+    }
+
+    private fun applyActionTouchDelegate(button: View, parent: View) {
+        if (button.visibility != View.VISIBLE) {
+            parent.touchDelegate = null
+            return
+        }
+        val minTarget = Density.from(button.resources).dpInt(48f)
+        val r = ToastGeometry.expandedHitRect(button.left, button.top, button.right, button.bottom, minTarget)
+        parent.touchDelegate = TouchDelegate(Rect(r[0], r[1], r[2], r[3]), button)
     }
 
     /**

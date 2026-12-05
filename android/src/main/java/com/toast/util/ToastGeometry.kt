@@ -46,4 +46,14 @@ object ToastGeometry {
         if (!overlaps) return minPaddingPx
         return (cutoutBottomPx - pillTopPx + gapPx).coerceAtLeast(minPaddingPx)
     }
+
+    /**
+     * Touch rectangle `[left, top, right, bottom]` for a button laid out at the
+     * given bounds, grown symmetrically to at least [minTargetPx] on each axis.
+     */
+    fun expandedHitRect(left: Int, top: Int, right: Int, bottom: Int, minTargetPx: Int): IntArray {
+        val extraX = ((minTargetPx - (right - left)) / 2).coerceAtLeast(0)
+        val extraY = ((minTargetPx - (bottom - top)) / 2).coerceAtLeast(0)
+        return intArrayOf(left - extraX, top - extraY, right + extraX, bottom + extraY)
+    }
 }
