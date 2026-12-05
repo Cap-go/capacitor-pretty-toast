@@ -20,8 +20,8 @@ import com.toast.util.ToastConstants.MORPH_EASING
 class CutoutMorphAnimator(
     private val pill: LinearLayout,
     private val content: View,
-    private val info: CutoutInfo,
-    private val expandedCornerRadius: Float,
+    private var info: CutoutInfo,
+    private var expandedCornerRadius: Float,
     private val density: Density,
     private val onBeforeShow: () -> Unit = {},
     private val onBeforeDismiss: () -> Unit = {},
@@ -257,6 +257,12 @@ class CutoutMorphAnimator(
             cornerRadii = null
             cornerRadius = expandedCornerRadius
         }
+    }
+
+    /** Adopts the geometry of a resized window (fold, unfold, rotation). */
+    fun updateGeometry(info: CutoutInfo, expandedCornerRadius: Float) {
+        this.info = info
+        this.expandedCornerRadius = expandedCornerRadius
     }
 
     fun cancelPendingCallbacks() {

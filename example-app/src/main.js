@@ -422,6 +422,8 @@ function button(selector, handler) {
 }
 
 function log(message) {
+  // Mirrored to the console so device logs (logcat, Xcode) show the events too.
+  console.info(`[toast-demo] ${message}`);
   const item = document.createElement('li');
   item.textContent = `${new Date().toLocaleTimeString()}  ${message}`;
   ui.log.prepend(item);

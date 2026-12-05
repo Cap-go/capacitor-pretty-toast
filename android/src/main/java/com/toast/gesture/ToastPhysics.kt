@@ -41,6 +41,11 @@ object ToastPhysics {
         return dyDp < -FLICK_MIN_DISTANCE_DP && velocityYDpPerS < -FLICK_VELOCITY_DP_PER_S
     }
 
-    fun isTap(dxDp: Float, dyDp: Float): Boolean =
-        kotlin.math.abs(dxDp) < TAP_SLOP_DP && kotlin.math.abs(dyDp) < TAP_SLOP_DP
+    /** Longest press (ms) still treated as a tap; a hold to read is not a tap. */
+    const val MAX_TAP_DURATION_MS = 500L
+
+    fun isTap(dxDp: Float, dyDp: Float, durationMs: Long = 0L): Boolean =
+        kotlin.math.abs(dxDp) < TAP_SLOP_DP &&
+            kotlin.math.abs(dyDp) < TAP_SLOP_DP &&
+            durationMs <= MAX_TAP_DURATION_MS
 }

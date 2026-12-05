@@ -52,6 +52,10 @@ class ToastOverlay(activity: Activity) {
         get() = activityRef.get()
 
     private var views: ToastViewFactory.Built? = null
+    // Re-measures the toast when the window changes size (fold, unfold,
+    // rotation, multi-window). The activity handles those config changes
+    // itself, so the overlay is not rebuilt and would keep stale geometry.
+    private var layoutListener: View.OnLayoutChangeListener? = null
     private var animator: ToastAnimator? = null
     private var cutoutAnimator: CutoutMorphAnimator? = null
     private var isCutoutMorph = false
@@ -323,6 +327,8 @@ class ToastOverlay(activity: Activity) {
         cutoutAnimator?.cancelPendingCallbacks()
 
         val decorView = activity?.window?.decorView as? ViewGroup
+        layoutListener?.let { decorView?.removeOnLayoutChangeListener(it) }
+        layoutListener = null
         views?.container?.let { decorView?.removeView(it) }
 
         imageLoader.shutdownNow()
@@ -372,7 +378,44 @@ class ToastOverlay(activity: Activity) {
         )
 
         views = built
+        watchWindowSize(decorView)
         return built
+    }
+
+    private fun watchWindowSize(decorView: ViewGroup) {
+        layoutListener?.let { decorView.removeOnLayoutChangeListener(it) }
+        val listener = View.OnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val resized = right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop
+            // Post: the new insets and cutout are dispatched with this layout pass.
+            if (resized) view.post { refreshGeometry() }
+        }
+        decorView.addOnLayoutChangeListener(listener)
+        layoutListener = listener
+    }
+
+    /** Re-reads the cutout and screen size and re-lays the pill out for them. */
+    private fun refreshGeometry() {
+        val built = views ?: return
+        val activity = this.activity ?: return
+        val decorView = activity.window?.decorView as? ViewGroup ?: return
+        val density = Density.from(activity.resources)
+        val info = CutoutDetector.detect(activity, decorView, useDynamicIsland = useDynamicIslandProp)
+
+        ToastViewFactory(activity, density).applyGeometry(built, info)
+        cutoutAnimator?.updateGeometry(info, built.expandedCornerRadius)
+
+        if (isShowing && !isDismissing) {
+            // Settle a visible toast at its new resting size.
+            built.pill.animate().cancel()
+            built.content.animate().cancel()
+            built.pill.scaleX = 1f
+            built.pill.scaleY = 1f
+            built.pill.translationX = 0f
+            built.pill.translationY = 0f
+            built.pill.alpha = 1f
+            built.content.alpha = 1f
+            if (built.actionButton.visibility == View.VISIBLE) expandActionHitArea(built)
+        }
     }
 
     // MARK: - Backdrop sampling

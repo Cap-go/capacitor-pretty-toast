@@ -16,7 +16,10 @@ class PassThroughWindow: UIWindow, ObservableObject {
     @Published var actionTapped: Bool = false
     /// True while a finger is on the pill; the manager pauses the auto-dismiss timer meanwhile.
     @Published var isInteracting: Bool = false
-    @Published var toastHitFrame: CGRect = .zero
+    /// Where the expanded pill is drawn, in window coordinates. Written by the
+    /// view from its layout maths; a plain property, not `@Published`, so the
+    /// view can update it while it renders without invalidating itself.
+    private(set) var toastHitFrame: CGRect = .zero
 
     @Published var backdropTint: BackdropTint = .gray
 
@@ -36,6 +39,14 @@ class PassThroughWindow: UIWindow, ObservableObject {
 
         // Expand slightly so edge drags still latch the pill.
         return frame.insetBy(dx: -8, dy: -8).contains(point)
+    }
+
+    /// Stores the layout's pill frame for `point(inside:)` and passes the
+    /// layout through. A plain property write, so calling it while the view
+    /// renders does not invalidate the view.
+    func recordingHitFrame(of layout: PrettyToastLayout) -> PrettyToastLayout {
+        toastHitFrame = layout.expandedFrame
+        return layout
     }
 
     func resolvedSafeAreaInsets(geometryInsets: EdgeInsets) -> UIEdgeInsets {
@@ -164,11 +175,15 @@ class PassThroughWindow: UIWindow, ObservableObject {
     }
 }
 
+/// Only the top inset is borrowed from the app's windows: it shrinks on this
+/// window once it hides the status bar. The side insets are always this
+/// window's own, which stay correct across a fold or a rotation, while another
+/// window's can still hold the previous screen's values during the relayout.
 private func mergedSafeAreaInsets(_ lhs: UIEdgeInsets, _ rhs: UIEdgeInsets) -> UIEdgeInsets {
     UIEdgeInsets(
         top: max(lhs.top, rhs.top),
-        left: max(lhs.left, rhs.left),
+        left: lhs.left,
         bottom: max(lhs.bottom, rhs.bottom),
-        right: max(lhs.right, rhs.right)
+        right: lhs.right
     )
 }

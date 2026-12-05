@@ -11,8 +11,9 @@ import com.toast.util.Density
  * the active [ToastAnimator] and decides between dismiss / tap / snap-back
  * on release (see [ToastPhysics] for the thresholds):
  * - Upward drag past 15dp, or a fast upward flick → dismiss.
- * - Finger movement under 8dp in both axes → tap (`performClick`, which
- *   also makes the pill activatable from TalkBack).
+ * - Finger movement under 8dp in both axes, released within 500 ms → tap
+ *   (`performClick`, which also makes the pill activatable from TalkBack).
+ *   A longer hold is the user reading the toast, not a tap.
  * - Anything else → snap-back.
  *
  * [onTouchStart] / [onTouchEnd] bracket the gesture so the overlay can
@@ -62,10 +63,11 @@ class ToastGestureHandler(
                     val dyDp = (event.rawY - touchStartY) / density.scale
                     val dxDp = (event.rawX - touchStartX) / density.scale
                     val velocityYDp = velocityY / density.scale
+                    val pressDurationMs = event.eventTime - event.downTime
 
                     if (enableSwipeDismiss && ToastPhysics.shouldDismiss(dyDp, velocityYDp)) {
                         onDismissRequested()
-                    } else if (ToastPhysics.isTap(dxDp, dyDp)) {
+                    } else if (ToastPhysics.isTap(dxDp, dyDp, pressDurationMs)) {
                         view.performClick()
                         animator.snapBack()
                     } else {

@@ -37,6 +37,11 @@ import UIKit
     fileprivate var resignActiveObserver: NSObjectProtocol?
 
     /// Called once the collapse finished. The flag is true when the toast timed out.
+    /// Time for a brand-new overlay window to put its collapsed state on screen
+    /// before the first toast expands. Only the first toast after launch waits.
+    /// 50 ms was not enough on the iOS 26.5 simulator; 250 ms morphs every time.
+    private static let firstShowDelay: TimeInterval = 0.25
+
     @objc public var onDismiss: ((Bool) -> Void)?
     @objc public var onPress: (() -> Void)?
     @objc public var onActionPress: (() -> Void)?
@@ -108,7 +113,13 @@ import UIKit
         }
 
         if isFirstShow {
-            DispatchQueue.main.async(execute: present)
+            // A new window has never drawn the collapsed pill. Show it collapsed
+            // and let SwiftUI commit that frame first, otherwise the first toast
+            // after launch pops in instead of growing out of the island.
+            overlayWindow.isHidden = false
+            hostingController?.view.setNeedsLayout()
+            hostingController?.view.layoutIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstShowDelay, execute: present)
         } else {
             present()
         }
@@ -203,6 +214,11 @@ import UIKit
             window.isHidden = false
             window.isUserInteractionEnabled = true
             window.tag = 1009
+            // One level above the app's own window. At the same level, iOS
+            // routes every touch to the app window and never asks this window's
+            // `point(inside:)`, so the pill could not be tapped, held or swiped.
+            // Still below the status bar, alerts and the keyboard.
+            window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
 
             let hosting = CustomHostingView(
                 rootView: PrettyToastView(window: window)
