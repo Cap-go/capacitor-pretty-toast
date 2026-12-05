@@ -16,9 +16,14 @@ import com.toast.util.ToastConstants.COLLAPSED_CUTOUT_FACTOR
 object CutoutDetector {
 
     fun detect(activity: Activity, decorView: View, useDynamicIsland: Boolean): CutoutInfo {
-        val screenWidth = activity.resources.displayMetrics.widthPixels
+        // The decor view follows the live window (fold, unfold, rotation,
+        // multi-window); the resources' display metrics can lag behind it.
+        val screenWidth = decorView.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
         val density = activity.resources.displayMetrics.density
         val insets = ViewCompat.getRootWindowInsets(decorView)
+        val sideInsets = insets?.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
 
         val statusBarHeight = resolveStatusBarHeight(activity, insets)
         val screenCornerRadius = resolveScreenCornerRadius(decorView)
@@ -53,6 +58,9 @@ object CutoutDetector {
             horizontalOffset = horizontalOffset,
             screenCornerRadius = screenCornerRadius,
             statusBarHeight = statusBarHeight,
+            screenWidth = screenWidth,
+            insetLeft = sideInsets?.left ?: 0,
+            insetRight = sideInsets?.right ?: 0,
         )
     }
 

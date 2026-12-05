@@ -3,7 +3,7 @@ package com.toast.cutout
 import android.graphics.Rect
 
 /**
- * Snapshot of cutout/screen geometry captured once per toast show.
+ * Snapshot of cutout/screen geometry, re-read whenever the window changes size.
  *
  * Replaces the per-access computed properties the old monolithic overlay
  * had for `collapsedWidth`, `collapsedHeight`, `cutoutHorizontalOffset`,
@@ -25,4 +25,9 @@ data class CutoutInfo(
     val horizontalOffset: Float,
     val screenCornerRadius: Int,
     val statusBarHeight: Int,
+    /** Current window width (px); follows folds and rotations. */
+    val screenWidth: Int,
+    /** Left/right system-bar and cutout insets (px) the pill must stay clear of. */
+    val insetLeft: Int = 0,
+    val insetRight: Int = 0,
 )

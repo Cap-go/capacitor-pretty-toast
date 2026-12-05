@@ -13,17 +13,30 @@ struct PrettyToastView: View {
     /// Set once the finger leaves the tap slop, so a drag that returns to its
     /// starting point is still not treated as a tap.
     @State private var leftTapSlop = false
+    /// When the current touch landed, so a long hold is not mistaken for a tap.
+    @State private var touchStart: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         GeometryReader { proxy in
-            let safeArea = window.resolvedSafeAreaInsets(geometryInsets: proxy.safeAreaInsets)
-            let layout = PrettyToastLayout(
-                size: proxy.size,
-                safeAreaTop: safeArea.top,
+            let safeArea = window.resolvedSafeAreaInsets(
+                geometryInsets: proxy.safeAreaInsets,
+                layoutDirection: layoutDirection
+            )
+            // The reader sits inside the safe area; the pill is laid out in the
+            // full window, so add the insets back.
+            let fullSize = CGSize(
+                width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
+                height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+            )
+            // `recordingHitFrame` hands the pill's frame to the window's hit test.
+            let layout = window.recordingHitFrame(of: PrettyToastLayout(
+                size: fullSize,
+                safeArea: safeArea,
                 measuredContentHeight: measuredContentHeight,
                 useDynamicIsland: window.useDynamicIsland
-            )
+            ), dragOffset: dragOffset)
 
             // Reduce Motion: keep the pill at its expanded size and cross-fade it
             // instead of morphing it out of the island / sliding it in.
@@ -53,14 +66,19 @@ struct PrettyToastView: View {
                     offset = window.enableSwipeDismiss ? PrettyToastDrag.offset(for: value.translation.height) : 0
                 }
                 .onChanged { value in
+                    if touchStart == nil {
+                        touchStart = value.time
+                    }
                     if !leftTapSlop && !PrettyToastDrag.isTap(value.translation) {
                         leftTapSlop = true
                     }
                 }
                 .onEnded { value in
                     let translation = value.translation
-                    let wasDrag = leftTapSlop || !PrettyToastDrag.isTap(translation)
+                    let duration = value.time.timeIntervalSince(touchStart ?? value.time)
+                    let wasDrag = leftTapSlop || !PrettyToastDrag.isTap(translation, duration: duration)
                     leftTapSlop = false
+                    touchStart = nil
                     if window.enableSwipeDismiss && PrettyToastDrag.shouldDismiss(
                         translation: translation.height,
                         predictedEndTranslation: value.predictedEndTranslation.height
@@ -91,30 +109,23 @@ struct PrettyToastView: View {
                     .modifier(GeometryGroupModifier())
                     .contentShape(Rectangle())
                     .gesture(dismissGesture)
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: ToastFrameKey.self,
-                                value: geo.frame(in: .named("overlayWindow"))
-                            )
-                        }
+                    .offset(
+                        x: layout.horizontalOffset(fullWidth: fullSize.width, layoutDirection: layoutDirection),
+                        y: layout.hasDynamicIsland ? (showsExpandedGeometry ? layout.expandedTopOffset : layout.topOffset) : 0
                     )
-                    .onPreferenceChange(ToastFrameKey.self) { frame in
-                        if window.toastHitFrame != frame {
-                            window.toastHitFrame = frame
-                        }
-                    }
-                    .offset(y: layout.hasDynamicIsland ? (showsExpandedGeometry ? layout.expandedTopOffset : layout.topOffset) : 0)
                     .offset(y: dragOffset)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, layout.hasDynamicIsland ? 0 : (showsExpandedGeometry ? max(safeArea.top, 10) : 0))
+            .padding(.top, layout.hasDynamicIsland ? 0 : (showsExpandedGeometry ? layout.expandedTop : 0))
             .ignoresSafeArea()
-            .coordinateSpace(name: "overlayWindow")
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .bouncy(duration: 0.3, extraBounce: 0), value: isExpanded)
-            .modifier(InteractionMirror(isTouching: isTouching, window: window) {
-                leftTapSlop = false
-            })
+            .modifier(InteractionMirror(
+                isTouching: isTouching,
+                window: window,
+                onTouchBegan: { leftTapSlop = false },
+                // Also covers a touch the system cancelled, which never reaches onEnded.
+                onTouchEnded: { touchStart = nil }
+            ))
         }
     }
 
@@ -250,51 +261,6 @@ struct PrettyToastView: View {
     }
 }
 
-struct PrettyToastLayout {
-    static let dynamicIslandSafeAreaThreshold: CGFloat = 59
-    static let compactIslandWidth: CGFloat = 120
-    static let compactIslandHeight: CGFloat = 36
-    private static let dynamicIslandBaseHeight: CGFloat = 90
-    private static let standardBaseHeight: CGFloat = 70
-    private static let topOffsetBase: CGFloat = 11
-    private static let expandedTopNudge: CGFloat = -0.5
-    private static let dynamicIslandContentGap: CGFloat = 2
-    private static let dynamicIslandBottomPadding: CGFloat = 12
-    private static let standardContentInset: CGFloat = 20
-
-    let hasDynamicIsland: Bool
-    let compactWidth: CGFloat
-    let compactHeight: CGFloat
-    let topOffset: CGFloat
-    let expandedTopOffset: CGFloat
-    let expandedWidth: CGFloat
-    let expandedHeight: CGFloat
-    let contentTopClearance: CGFloat
-    let contentBottomPadding: CGFloat
-    let baseContentArea: CGFloat
-
-    init(size: CGSize, safeAreaTop: CGFloat, measuredContentHeight: CGFloat, useDynamicIsland: Bool) {
-        hasDynamicIsland = safeAreaTop >= Self.dynamicIslandSafeAreaThreshold && useDynamicIsland
-        compactWidth = Self.compactIslandWidth
-        compactHeight = Self.compactIslandHeight
-        topOffset = Self.topOffsetBase + max(safeAreaTop - Self.dynamicIslandSafeAreaThreshold, 0)
-        // Nudge up 0.5pt so the centered stroke clears the DI's top line
-        // instead of sitting half-behind it.
-        expandedTopOffset = topOffset + Self.expandedTopNudge
-        expandedWidth = max(1, size.width - (topOffset * 2))
-
-        let baseHeight = hasDynamicIsland ? Self.dynamicIslandBaseHeight : Self.standardBaseHeight
-        contentTopClearance = hasDynamicIsland ? Self.compactIslandHeight + Self.dynamicIslandContentGap : 0
-        contentBottomPadding = hasDynamicIsland ? Self.dynamicIslandBottomPadding : 0
-        let reservedContentInset = hasDynamicIsland
-            ? contentTopClearance + contentBottomPadding
-            : Self.standardContentInset
-        baseContentArea = max(1, baseHeight - reservedContentInset)
-        let overflow = max(0, measuredContentHeight - baseContentArea)
-        expandedHeight = baseHeight + overflow
-    }
-}
-
 struct ToastIconView: View {
     let toast: Toast
     let isExpanded: Bool
@@ -319,13 +285,6 @@ private struct ContentHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
-    }
-}
-
-private struct ToastFrameKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        value = nextValue()
     }
 }
 

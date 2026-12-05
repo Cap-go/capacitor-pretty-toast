@@ -18,8 +18,11 @@ enum PrettyToastDrag {
         translation < -8 || (translation < 0 && predictedEndTranslation < -40)
     }
 
-    static func isTap(_ translation: CGSize) -> Bool {
-        abs(translation.width) < tapSlop && abs(translation.height) < tapSlop
+    /// Longest press still treated as a tap; holding the pill to read it is not a tap.
+    static let maxTapDuration: TimeInterval = 0.5
+
+    static func isTap(_ translation: CGSize, duration: TimeInterval = 0) -> Bool {
+        abs(translation.width) < tapSlop && abs(translation.height) < tapSlop && duration <= maxTapDuration
     }
 }
 
@@ -30,6 +33,8 @@ struct InteractionMirror: ViewModifier {
     let window: PassThroughWindow
     /// Called when a new touch lands, to reset per-gesture state.
     var onTouchBegan: () -> Void = {}
+    /// Called once the touch is gone, ended or cancelled.
+    var onTouchEnded: () -> Void = {}
 
     func body(content: Content) -> some View {
         if #available(iOS 17, *) {
@@ -46,6 +51,8 @@ struct InteractionMirror: ViewModifier {
     private func apply(_ touching: Bool) {
         if touching {
             onTouchBegan()
+        } else {
+            onTouchEnded()
         }
         window.isInteracting = touching
     }

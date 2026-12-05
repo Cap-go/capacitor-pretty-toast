@@ -30,6 +30,7 @@ import com.toast.ui.IconMapper
 import com.toast.ui.ToastViewFactory
 import com.toast.util.Density
 import com.toast.util.StatusBarController
+import com.toast.util.ToastGeometry
 import com.toast.util.ToastConstants.DISMISS_CALLBACK_BUFFER_MS
 
 /**
@@ -52,6 +53,12 @@ class ToastOverlay(activity: Activity) {
         get() = activityRef.get()
 
     private var views: ToastViewFactory.Built? = null
+    // Re-measures the toast when the window changes size (fold, unfold,
+    // rotation, multi-window). The activity handles those config changes
+    // itself, so the overlay is not rebuilt and would keep stale geometry.
+    private var layoutListener: View.OnLayoutChangeListener? = null
+    /** Keeps the action button's expanded touch target in step with its layout. */
+    private var actionHitAreaListener: View.OnLayoutChangeListener? = null
     private var animator: ToastAnimator? = null
     private var cutoutAnimator: CutoutMorphAnimator? = null
     private var isCutoutMorph = false
@@ -323,6 +330,10 @@ class ToastOverlay(activity: Activity) {
         cutoutAnimator?.cancelPendingCallbacks()
 
         val decorView = activity?.window?.decorView as? ViewGroup
+        layoutListener?.let { decorView?.removeOnLayoutChangeListener(it) }
+        layoutListener = null
+        actionHitAreaListener?.let { views?.actionButton?.removeOnLayoutChangeListener(it) }
+        actionHitAreaListener = null
         views?.container?.let { decorView?.removeView(it) }
 
         imageLoader.shutdownNow()
@@ -372,7 +383,49 @@ class ToastOverlay(activity: Activity) {
         )
 
         views = built
+        watchWindowSize(decorView)
         return built
+    }
+
+    private fun watchWindowSize(decorView: ViewGroup) {
+        layoutListener?.let { decorView.removeOnLayoutChangeListener(it) }
+        val listener = View.OnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val resized = right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop
+            // Post: the new insets and cutout are dispatched with this layout pass.
+            if (resized) view.post { refreshGeometry() }
+        }
+        decorView.addOnLayoutChangeListener(listener)
+        layoutListener = listener
+    }
+
+    /** Re-reads the cutout and screen size and re-lays the pill out for them. */
+    private fun refreshGeometry() {
+        val built = views ?: return
+        val activity = this.activity ?: return
+        val decorView = activity.window?.decorView as? ViewGroup ?: return
+        val density = Density.from(activity.resources)
+        val info = CutoutDetector.detect(activity, decorView, useDynamicIsland = useDynamicIslandProp)
+
+        val settle = isShowing && !isDismissing
+        // An entrance or snap-back corner animation would overwrite the resting
+        // corners on its next frame. Dismissal keeps its own so it can finish.
+        if (settle) cutoutAnimator?.cancelPendingCallbacks()
+
+        ToastViewFactory(activity, density).applyGeometry(built, info)
+        cutoutAnimator?.updateGeometry(info, built.expandedCornerRadius)
+
+        if (settle) {
+            // Settle a visible toast at its new resting size.
+            built.pill.animate().cancel()
+            built.content.animate().cancel()
+            built.pill.scaleX = 1f
+            built.pill.scaleY = 1f
+            built.pill.translationX = 0f
+            built.pill.translationY = 0f
+            built.pill.alpha = 1f
+            built.content.alpha = 1f
+            if (built.actionButton.visibility == View.VISIBLE) expandActionHitArea(built)
+        }
     }
 
     // MARK: - Backdrop sampling
@@ -473,19 +526,34 @@ class ToastOverlay(activity: Activity) {
      * parent grows the touchable area to the 48dp Material minimum without
      * changing the layout.
      */
+    /**
+     * Grows the action button's touch target to 48dp with a [TouchDelegate] on
+     * its parent. The rectangle is recomputed from the button's bounds after
+     * every layout pass that moves or resizes it (first show, label change,
+     * fold, unfold, rotation), so it never lags behind a resize.
+     */
     private fun expandActionHitArea(built: ToastViewFactory.Built) {
         val button = built.actionButton
-        val parent = built.content
-        parent.post {
-            if (button.visibility != View.VISIBLE) return@post
-            val minTarget = Density.from(button.resources).dpInt(48f)
-            val rect = Rect()
-            button.getHitRect(rect)
-            val extraY = ((minTarget - rect.height()) / 2).coerceAtLeast(0)
-            val extraX = ((minTarget - rect.width()) / 2).coerceAtLeast(0)
-            rect.inset(-extraX, -extraY)
-            parent.touchDelegate = TouchDelegate(rect, button)
+        if (actionHitAreaListener == null) {
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                applyActionTouchDelegate(button, built.content)
+            }
+            button.addOnLayoutChangeListener(listener)
+            actionHitAreaListener = listener
         }
+        // Already laid out at its final bounds: apply now. Otherwise the
+        // listener applies it once the pending layout pass has run.
+        if (button.isLaidOut && !button.isLayoutRequested) applyActionTouchDelegate(button, built.content)
+    }
+
+    private fun applyActionTouchDelegate(button: View, parent: View) {
+        if (button.visibility != View.VISIBLE) {
+            parent.touchDelegate = null
+            return
+        }
+        val minTarget = Density.from(button.resources).dpInt(48f)
+        val r = ToastGeometry.expandedHitRect(button.left, button.top, button.right, button.bottom, minTarget)
+        parent.touchDelegate = TouchDelegate(Rect(r[0], r[1], r[2], r[3]), button)
     }
 
     /**
