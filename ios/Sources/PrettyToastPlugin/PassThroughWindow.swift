@@ -14,6 +14,8 @@ class PassThroughWindow: UIWindow, ObservableObject {
     @Published var swipeDismissRequested: Bool = false
     @Published var wasTapped: Bool = false
     @Published var actionTapped: Bool = false
+    /// True while a finger is on the pill; the manager pauses the auto-dismiss timer meanwhile.
+    @Published var isInteracting: Bool = false
     @Published var toastHitFrame: CGRect = .zero
 
     @Published var backdropTint: BackdropTint = .gray
@@ -44,14 +46,20 @@ class PassThroughWindow: UIWindow, ObservableObject {
             right: geometryInsets.trailing
         )
 
+        // Never read this window's own `safeAreaInsets` here: this runs inside
+        // the hosting view's layout, and asking the overlay window for its insets
+        // mid-layout makes AttributeGraph report a cycle on the first render.
+        // SwiftUI then stops updating the overlay for the rest of the launch,
+        // so `isPresented` never reaches the view and the toast is never drawn.
+        // The geometry insets already are this window's insets.
         guard let scene = windowScene else {
-            return mergedSafeAreaInsets(geometrySafeArea, safeAreaInsets)
+            return geometrySafeArea
         }
 
         return scene.windows
             .filter { $0 !== self && !$0.isHidden }
             .map(\.safeAreaInsets)
-            .reduce(mergedSafeAreaInsets(geometrySafeArea, safeAreaInsets), mergedSafeAreaInsets)
+            .reduce(geometrySafeArea, mergedSafeAreaInsets)
     }
 
     // MARK: - Backdrop sampling

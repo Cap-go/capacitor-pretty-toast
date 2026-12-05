@@ -6,13 +6,26 @@ import UIKit
 // native entrypoints are wider than SwiftLint's default preference.
 // swiftlint:disable function_parameter_count
 @objc public class ToastManager: NSObject {
-    fileprivate var overlayWindow: PassThroughWindow?
+    var overlayWindow: PassThroughWindow?
     private var hostingController: CustomHostingView?
-    private var autoDismissTimer: Timer?
+    var autoDismissTimer: Timer?
     private var dismissCancellable: AnyCancellable?
     private var swipeDismissCancellable: AnyCancellable?
     private var tapCancellable: AnyCancellable?
     private var actionCancellable: AnyCancellable?
+    var interactionCancellable: AnyCancellable?
+    // Auto-dismiss countdown state. The timer pauses while the pill is touched
+    // and while the app is inactive, then resumes with whatever time was left.
+    var autoDismissDeadline: Date?
+    var autoDismissRemaining: TimeInterval?
+    var autoDismissPauseReasons = Set<String>()
+    /// Bumped whenever the countdown is (re)scheduled, paused or cancelled, so a
+    /// timer block that was already queued can tell it is stale.
+    var autoDismissGeneration = 0
+    // What the last show/update announced and which haptic it played, so an
+    // update re-announces / re-buzzes only when the toast actually changed.
+    var lastAnnouncement = ""
+    var lastFeedback: ToastFeedbackKind?
     // Guards against double-firing onDismiss when a programmatic dismiss
     // also trips the Combine subscription on `isPresented`.
     private var isDismissing = false
@@ -21,8 +34,10 @@ import UIKit
     private var statusBarRestoreWorkItem: DispatchWorkItem?
     private var imageLoadTask: URLSessionDataTask?
     fileprivate var foregroundObserver: NSObjectProtocol?
+    fileprivate var resignActiveObserver: NSObjectProtocol?
 
-    @objc public var onDismiss: (() -> Void)?
+    /// Called once the collapse finished. The flag is true when the toast timed out.
+    @objc public var onDismiss: ((Bool) -> Void)?
     @objc public var onPress: (() -> Void)?
     @objc public var onActionPress: (() -> Void)?
 
@@ -39,7 +54,8 @@ import UIKit
         strokeColor: UIColor?,
         disableBackdropSampling: Bool,
         actionLabel: String,
-        accessibilityAnnouncement: String
+        accessibilityAnnouncement: String,
+        haptics: Bool
     ) {
         let isFirstShow = overlayWindow == nil
         ensureOverlayWindow()
@@ -83,26 +99,12 @@ import UIKit
             self.hostingController?.isStatusBarHidden = true
             overlayWindow.makeKey()
 
-            self.cancelTimer()
-            if autoDismiss && duration > 0 {
-                let interval = TimeInterval(duration) / 1000.0
-                // `.common` mode, like the backdrop sampler below: `.default`-mode
-                // timers are suspended for as long as the run loop is in `.tracking`
-                // mode, which UIKit enters for any active touch/scroll — so a toast
-                // triggered while (or dismissed while) the user is scrolling would
-                // never time out, jamming every later toast behind it in the queue.
-                let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-                    DispatchQueue.main.async {
-                        self?.dismiss()
-                    }
-                }
-                RunLoop.main.add(timer, forMode: .common)
-                self.autoDismissTimer = timer
-            }
+            self.armAutoDismiss(autoDismiss: autoDismiss, duration: duration)
 
-            if !accessibilityAnnouncement.isEmpty {
-                UIAccessibility.post(notification: .announcement, argument: accessibilityAnnouncement)
-            }
+            self.lastAnnouncement = ""
+            self.announceIfChanged(accessibilityAnnouncement)
+            self.lastFeedback = nil
+            self.playFeedbackIfChanged(for: icon, enabled: haptics)
         }
 
         if isFirstShow {
@@ -122,7 +124,9 @@ import UIKit
         accentColor: UIColor?,
         strokeColor: UIColor?,
         disableBackdropSampling: Bool,
-        actionLabel: String
+        actionLabel: String,
+        accessibilityAnnouncement: String,
+        haptics: Bool
     ) {
         guard let overlayWindow, overlayWindow.isPresented else { return }
 
@@ -154,22 +158,18 @@ import UIKit
             overlayWindow.startBackdropSampling()
         }
 
-        cancelTimer()
-        if autoDismiss && duration > 0 {
-            let interval = TimeInterval(duration) / 1000.0
-            // See the matching comment in show(): `.common` mode so scrolling
-            // doesn't suspend the countdown.
-            let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.dismiss()
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            autoDismissTimer = timer
-        }
+        armAutoDismiss(autoDismiss: autoDismiss, duration: duration)
+
+        // A loading toast turning into "Saved" must be announced and felt too.
+        announceIfChanged(accessibilityAnnouncement)
+        playFeedbackIfChanged(for: icon, enabled: haptics)
     }
 
     @objc public func dismiss() {
+        dismiss(automatic: false)
+    }
+
+    func dismiss(automatic: Bool) {
         cancelTimer()
 
         guard let overlayWindow, overlayWindow.isPresented, !isDismissing else { return }
@@ -183,7 +183,7 @@ import UIKit
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             self?.hideOverlayIfIdle()
-            self?.onDismiss?()
+            self?.onDismiss?(automatic)
         }
     }
 
@@ -219,6 +219,7 @@ import UIKit
         observeSwipeDismiss()
         observeTap()
         observeAction()
+        observeInteraction()
     }
 
     // Catches swipe-dismissals that flip `isPresented` from outside dismiss().
@@ -237,7 +238,7 @@ import UIKit
 
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                     self?.hideOverlayIfIdle()
-                    self?.onDismiss?()
+                    self?.onDismiss?(false)
                 }
             }
     }
@@ -335,11 +336,6 @@ import UIKit
             .makeKey()
     }
 
-    private func cancelTimer() {
-        autoDismissTimer?.invalidate()
-        autoDismissTimer = nil
-    }
-
     // 0.5s ≈ collapse animation (0.35s) + JS round-trip slack so a follow-up
     // show() can cancel this and keep the status bar hidden. Key-window
     // handoff is bundled in to prevent the status bar from fading in
@@ -386,11 +382,15 @@ import UIKit
         let swipeDismissCancel = swipeDismissCancellable
         let tapCancel = tapCancellable
         let actionCancel = actionCancellable
+        let interactionCancel = interactionCancellable
         let timer = autoDismissTimer
         let workItem = statusBarRestoreWorkItem
         let loadTask = imageLoadTask
         if let foregroundObserver {
             NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+        if let resignActiveObserver {
+            NotificationCenter.default.removeObserver(resignActiveObserver)
         }
         DispatchQueue.main.async {
             timer?.invalidate()
@@ -399,6 +399,7 @@ import UIKit
             swipeDismissCancel?.cancel()
             tapCancel?.cancel()
             actionCancel?.cancel()
+            interactionCancel?.cancel()
             loadTask?.cancel()
             window?.stopBackdropSampling()
             // Break the window ↔ hosting controller ↔ PrettyToastView cycle
@@ -435,6 +436,10 @@ extension ToastManager {
     // expanded pill stays drawn on return. `point(inside:)` already passes
     // touches through once `isPresented` is false, which left that ghost pill
     // impossible to tap or swipe away. Hiding the idle window removes it.
+    //
+    // The countdown also pauses while the app is inactive (app switcher, a call,
+    // Control Center, backgrounded): a toast should not time out unseen, and an
+    // overdue Timer would otherwise fire the instant the user comes back.
     fileprivate func observeForeground() {
         guard foregroundObserver == nil else { return }
         foregroundObserver = NotificationCenter.default.addObserver(
@@ -443,6 +448,14 @@ extension ToastManager {
             queue: .main
         ) { [weak self] _ in
             self?.hideOverlayIfIdle()
+            self?.resumeAutoDismiss(reason: "background")
+        }
+        resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.pauseAutoDismiss(reason: "background")
         }
     }
 

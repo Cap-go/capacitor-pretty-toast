@@ -3,6 +3,17 @@ import SwiftUI
 struct PrettyToastView: View {
     @ObservedObject var window: PassThroughWindow
     @State private var measuredContentHeight: CGFloat = 0
+    /// Live vertical drag offset: follows the finger upward, rubber-bands downward.
+    /// A @GestureState springs back on its own when the gesture ends or is cancelled.
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.85)))
+    private var dragOffset: CGFloat = 0
+    /// True while a finger is down; mirrored to the window so the timer pauses.
+    /// A @GestureState also resets if the system cancels the touch.
+    @GestureState private var isTouching = false
+    /// Set once the finger leaves the tap slop, so a drag that returns to its
+    /// starting point is still not treated as a tap.
+    @State private var leftTapSlop = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
@@ -14,8 +25,11 @@ struct PrettyToastView: View {
                 useDynamicIsland: window.useDynamicIsland
             )
 
-            let scaleX: CGFloat = isExpanded ? 1 : (layout.compactWidth / layout.expandedWidth)
-            let scaleY: CGFloat = isExpanded ? 1 : (layout.compactHeight / layout.expandedHeight)
+            // Reduce Motion: keep the pill at its expanded size and cross-fade it
+            // instead of morphing it out of the island / sliding it in.
+            let showsExpandedGeometry = isExpanded || reduceMotion
+            let scaleX: CGFloat = showsExpandedGeometry ? 1 : (layout.compactWidth / layout.expandedWidth)
+            let scaleY: CGFloat = showsExpandedGeometry ? 1 : (layout.compactHeight / layout.expandedHeight)
 
             // A separate `.onTapGesture` alongside a low-threshold
             // `.gesture(DragGesture())` on the same view is a classic SwiftUI
@@ -26,13 +40,36 @@ struct PrettyToastView: View {
             // dismissed by tapping it. One gesture, one decision on release,
             // fixes that: a short release is always a tap regardless of
             // whether swipe-dismiss is enabled.
-            let dismissGesture = DragGesture(minimumDistance: 0).onEnded { value in
-                if window.enableSwipeDismiss && (value.translation.height < -8 || value.predictedEndTranslation.height < -40) {
-                    window.swipeDismissRequested = true
-                } else {
-                    window.wasTapped = true
+            //
+            // While the finger is down the pill tracks it (1:1 upward, rubber-banded
+            // downward) and the auto-dismiss timer is paused. On release, an upward
+            // drag or flick (predicted end uses the release velocity) dismisses, a
+            // tiny movement is a tap, and anything else springs back.
+            let dismissGesture = DragGesture(minimumDistance: 0)
+                .updating($isTouching) { _, touching, _ in
+                    touching = true
                 }
-            }
+                .updating($dragOffset) { value, offset, _ in
+                    offset = window.enableSwipeDismiss ? PrettyToastDrag.offset(for: value.translation.height) : 0
+                }
+                .onChanged { value in
+                    if !leftTapSlop && !PrettyToastDrag.isTap(value.translation) {
+                        leftTapSlop = true
+                    }
+                }
+                .onEnded { value in
+                    let translation = value.translation
+                    let wasDrag = leftTapSlop || !PrettyToastDrag.isTap(translation)
+                    leftTapSlop = false
+                    if window.enableSwipeDismiss && PrettyToastDrag.shouldDismiss(
+                        translation: translation.height,
+                        predictedEndTranslation: value.predictedEndTranslation.height
+                    ) {
+                        window.swipeDismissRequested = true
+                    } else if !wasDrag {
+                        window.wasTapped = true
+                    }
+                }
 
             ZStack {
                 toastBackground()
@@ -42,13 +79,14 @@ struct PrettyToastView: View {
                             .scaleEffect(x: scaleX, y: scaleY)
                     }
                     .frame(
-                        width: isExpanded ? layout.expandedWidth : layout.compactWidth,
-                        height: isExpanded ? layout.expandedHeight : layout.compactHeight
+                        width: showsExpandedGeometry ? layout.expandedWidth : layout.compactWidth,
+                        height: showsExpandedGeometry ? layout.expandedHeight : layout.compactHeight
                     )
-                    .opacity(layout.hasDynamicIsland ? 1 : (isExpanded ? 1 : 0))
+                    .opacity(layout.hasDynamicIsland || reduceMotion ? 1 : (isExpanded ? 1 : 0))
                     .modifier(CapsuleOpacityModifier(
                         haveDynamicIsland: layout.hasDynamicIsland,
-                        isExpanded: isExpanded
+                        isExpanded: isExpanded,
+                        fadeOnly: reduceMotion
                     ))
                     .modifier(GeometryGroupModifier())
                     .contentShape(Rectangle())
@@ -66,13 +104,17 @@ struct PrettyToastView: View {
                             window.toastHitFrame = frame
                         }
                     }
-                    .offset(y: layout.hasDynamicIsland ? (isExpanded ? layout.expandedTopOffset : layout.topOffset) : 0)
+                    .offset(y: layout.hasDynamicIsland ? (showsExpandedGeometry ? layout.expandedTopOffset : layout.topOffset) : 0)
+                    .offset(y: dragOffset)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, layout.hasDynamicIsland ? 0 : (isExpanded ? max(safeArea.top, 10) : 0))
+            .padding(.top, layout.hasDynamicIsland ? 0 : (showsExpandedGeometry ? max(safeArea.top, 10) : 0))
             .ignoresSafeArea()
             .coordinateSpace(name: "overlayWindow")
-            .animation(.bouncy(duration: 0.3, extraBounce: 0), value: isExpanded)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : .bouncy(duration: 0.3, extraBounce: 0), value: isExpanded)
+            .modifier(InteractionMirror(isTouching: isTouching, window: window) {
+                leftTapSlop = false
+            })
         }
     }
 
@@ -148,7 +190,7 @@ struct PrettyToastView: View {
                             Capsule().fill(Color.white.opacity(0.12))
                         )
                 })
-                .buttonStyle(.plain)
+                .buttonStyle(ToastActionButtonStyle())
                 .allowsHitTesting(!isMeasuring)
             }
         }
@@ -302,9 +344,13 @@ private struct WiggleModifier: ViewModifier {
 private struct CapsuleOpacityModifier: ViewModifier {
     let haveDynamicIsland: Bool
     let isExpanded: Bool
+    /// Reduce Motion: plain cross-fade driven by the ambient animation, no hand-off delay.
+    var fadeOnly: Bool = false
 
     func body(content: Content) -> some View {
-        if #available(iOS 17, *) {
+        if fadeOnly {
+            content.opacity(isExpanded ? 1 : 0)
+        } else if #available(iOS 17, *) {
             content
                 .animation(.linear(duration: 0.02).delay(isExpanded ? 0 : 0.28)) { inner in
                     inner.opacity(haveDynamicIsland ? (isExpanded ? 1 : 0) : 1)

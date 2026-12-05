@@ -147,4 +147,57 @@ describe('ToastController', () => {
     expect(pressed).toBe(1);
     expect(driver.dismissCalls).toEqual([id]);
   });
+
+  test('a swipe after the controller timer elapsed is not reported as an auto dismiss', async () => {
+    const driver = new FakeDriver();
+    const controller = new ToastController(driver);
+    const events: string[] = [];
+
+    const id = controller.ref.show({
+      title: 'Held',
+      duration: 5,
+      onAutoDismiss: () => events.push('auto'),
+      onHide: () => events.push('hide'),
+    });
+
+    // The user held the toast past its duration (renderer paused its timer), then swiped it away.
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    driver.events?.onDismiss({ id, autoDismissed: false });
+
+    expect(events).toEqual(['hide']);
+  });
+
+  test('renderer-reported timeouts fire onAutoDismiss even after a paused countdown', () => {
+    const driver = new FakeDriver();
+    const controller = new ToastController(driver);
+    const events: string[] = [];
+
+    const id = controller.ref.show({ title: 'Paused', duration: 60_000, onAutoDismiss: () => events.push('auto') });
+    driver.events?.onDismiss({ id, autoDismissed: true });
+
+    expect(events).toEqual(['auto']);
+  });
+
+  test('haptics are on by default and can be disabled per toast', () => {
+    const driver = new FakeDriver();
+    const controller = new ToastController(driver);
+
+    controller.ref.success('Saved');
+    expect(driver.showCalls[0]?.haptics).toBe(true);
+
+    const id = driver.showCalls[0]?.id ?? '';
+    controller.ref.update(id, { haptics: false });
+    expect(driver.updateCalls[0]?.haptics).toBe(false);
+  });
+
+  test('updates carry the new accessibility announcement', () => {
+    const driver = new FakeDriver();
+    const controller = new ToastController(driver);
+
+    const id = controller.ref.loading('Saving');
+    controller.ref.update(id, { title: 'Saved', message: 'All changes stored' });
+
+    expect(driver.showCalls[0]?.accessibilityAnnouncement).toBe('Saving');
+    expect(driver.updateCalls[0]?.accessibilityAnnouncement).toBe('Saved. All changes stored');
+  });
 });

@@ -17,10 +17,19 @@ export interface InternalToastPayload {
   disableBackdropSampling: boolean;
   actionLabel: string;
   accessibilityAnnouncement: string;
+  /** Play the platform success/warning/error haptic when the toast appears or changes kind. */
+  haptics: boolean;
 }
 
 export interface ToastBridgeEvent {
   id: string;
+  /**
+   * Set on `toastDismiss` by renderers that own the countdown: `true` when the
+   * toast left because its timer ran out. The renderer pauses that timer while
+   * the toast is touched, hovered or backgrounded, so the controller can't
+   * infer it from its own clock.
+   */
+  autoDismissed?: boolean;
 }
 
 export interface InternalPrettyToastPlugin {

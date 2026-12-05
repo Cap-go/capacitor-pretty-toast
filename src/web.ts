@@ -5,8 +5,8 @@ import { WebToastRenderer } from './web-renderer';
 
 export class PrettyToastWeb extends WebPlugin implements InternalPrettyToastPlugin {
   private readonly renderer = new WebToastRenderer({
-    onDismiss: (id) => {
-      this.notifyListeners('toastDismiss', { id });
+    onDismiss: (id, autoDismissed) => {
+      this.notifyListeners('toastDismiss', { id, autoDismissed });
     },
     onPress: (id) => {
       this.notifyListeners('toastPress', { id });

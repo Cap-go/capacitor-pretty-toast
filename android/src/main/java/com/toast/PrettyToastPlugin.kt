@@ -13,6 +13,9 @@ class PrettyToastPlugin : Plugin() {
     private var overlay: ToastOverlay? = null
     private var overlayActivity: Activity? = null
     private var currentToastId: String? = null
+    // Tracked here because the activity can pause before the first toast
+    // creates an overlay; a new overlay must start with its timer paused.
+    private var isInBackground = false
 
     @PluginMethod
     fun showCurrentToast(call: PluginCall) {
@@ -39,6 +42,7 @@ class PrettyToastPlugin : Plugin() {
                 payload.disableBackdropSampling,
                 payload.actionLabel,
                 payload.accessibilityAnnouncement,
+                payload.haptics,
             )
             call.resolve()
         }
@@ -69,6 +73,8 @@ class PrettyToastPlugin : Plugin() {
                 payload.strokeColor,
                 payload.disableBackdropSampling,
                 payload.actionLabel,
+                payload.accessibilityAnnouncement,
+                payload.haptics,
             )
             call.resolve()
         }
@@ -88,6 +94,17 @@ class PrettyToastPlugin : Plugin() {
         } ?: call.resolve()
     }
 
+    // A toast should not time out while the app is in the background and unseen.
+    override fun handleOnPause() {
+        isInBackground = true
+        overlay?.pauseAutoDismiss(BACKGROUND_PAUSE_REASON)
+    }
+
+    override fun handleOnResume() {
+        isInBackground = false
+        overlay?.resumeAutoDismiss(BACKGROUND_PAUSE_REASON)
+    }
+
     override fun handleOnDestroy() {
         overlay?.destroy()
         overlay = null
@@ -101,10 +118,13 @@ class PrettyToastPlugin : Plugin() {
             overlay?.destroy()
             overlayActivity = activity
             overlay = ToastOverlay(activity).apply {
-                onDismiss = {
+                onDismiss = { autoDismissed ->
                     val toastId = currentToastId
                     if (toastId != null) {
-                        notifyListeners("toastDismiss", JSObject().put("id", toastId))
+                        notifyListeners(
+                            "toastDismiss",
+                            JSObject().put("id", toastId).put("autoDismissed", autoDismissed),
+                        )
                         currentToastId = null
                     }
                 }
@@ -120,6 +140,7 @@ class PrettyToastPlugin : Plugin() {
                         notifyListeners("toastActionPress", JSObject().put("id", toastId))
                     }
                 }
+                if (isInBackground) pauseAutoDismiss(BACKGROUND_PAUSE_REASON)
             }
         }
 
@@ -148,6 +169,7 @@ class PrettyToastPlugin : Plugin() {
             disableBackdropSampling = call.getBoolean("disableBackdropSampling") ?: false,
             actionLabel = call.getString("actionLabel") ?: "",
             accessibilityAnnouncement = call.getString("accessibilityAnnouncement") ?: "",
+            haptics = call.getBoolean("haptics") ?: true,
         )
     }
 
@@ -177,6 +199,10 @@ class PrettyToastPlugin : Plugin() {
         val alpha = (components[3].toFloat() * 255).toInt().coerceIn(0, 255)
         return Color.argb(alpha, components[0].toInt(), components[1].toInt(), components[2].toInt())
     }
+
+    private companion object {
+        const val BACKGROUND_PAUSE_REASON = "background"
+    }
 }
 
 private data class ToastPayload(
@@ -194,4 +220,5 @@ private data class ToastPayload(
     val disableBackdropSampling: Boolean,
     val actionLabel: String,
     val accessibilityAnnouncement: String,
+    val haptics: Boolean,
 )

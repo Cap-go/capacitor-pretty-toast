@@ -28,6 +28,12 @@ object ToastConstants {
     const val MORPH_DURATION_MS: Long = 300L
 
     /**
+     * Collapse back into the cutout. Exits run faster than entrances so a
+     * dismissal never lingers; the dismiss callback still waits for its end.
+     */
+    const val MORPH_DISMISS_DURATION_MS: Long = 250L
+
+    /**
      * Buffer between morph animation end and the onDismiss callback.
      * Matches iOS's `asyncAfter(deadline: .now() + 0.35)` in ToastManager.swift
      * (0.35s total = 0.30s morph + 0.05s buffer).

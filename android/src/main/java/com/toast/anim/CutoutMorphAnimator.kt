@@ -5,7 +5,9 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.LinearLayout
 import com.toast.cutout.CutoutInfo
+import com.toast.gesture.ToastPhysics
 import com.toast.util.Density
+import com.toast.util.ToastConstants.MORPH_DISMISS_DURATION_MS
 import com.toast.util.ToastConstants.MORPH_DURATION_MS
 import com.toast.util.ToastConstants.MORPH_EASING
 
@@ -95,9 +97,8 @@ class CutoutMorphAnimator(
         val scaleX = info.collapsedWidth / expandedWidth
         val scaleY = info.collapsedHeight / expandedHeight
 
-        // Clear any stale drag translation and align pivots with show()
-        // so the morph collapses exactly onto the cutout.
-        pill.translationY = 0f
+        // Align pivots with show() so the morph collapses exactly onto the
+        // cutout; any rubber-band drag offset animates back to 0 below.
         pill.pivotX = expandedWidth / 2f
         pill.pivotY = 0f
 
@@ -113,13 +114,15 @@ class CutoutMorphAnimator(
             ((1f - pill.scaleY) / (1f - minScaleY)).coerceIn(0f, 1f)
         else 0f
 
-        // Scale down and fade out simultaneously — no two-step pop.
+        // Scale down and fade out simultaneously — no two-step pop. Exits
+        // run a little faster than the entrance.
         pill.animate()
             .scaleX(scaleX)
             .scaleY(scaleY)
             .translationX(info.horizontalOffset)
+            .translationY(0f)
             .alpha(0f)
-            .setDuration(MORPH_DURATION_MS)
+            .setDuration(MORPH_DISMISS_DURATION_MS)
             .setInterpolator(MORPH_EASING)
             .withEndAction {
                 isDismissingAnim = false
@@ -127,12 +130,19 @@ class CutoutMorphAnimator(
                 onEnd()
             }
             .start()
-        animateMorphCorners(fromProgress = currentProgress, toProgress = 1f, durationMs = MORPH_DURATION_MS)
+        animateMorphCorners(fromProgress = currentProgress, toProgress = 1f, durationMs = MORPH_DISMISS_DURATION_MS)
     }
 
     override fun applyDrag(dy: Float, translationYOnDown: Float) {
-        if (dy >= 0f) return // drag morph is upward-only
-        applyDragMorph(-dy)
+        if (dy < 0f) {
+            pill.translationY = 0f
+            applyDragMorph(-dy)
+            return
+        }
+        // Downward: stay fully expanded and give a little rubber-band travel
+        // so the pill still answers the finger instead of feeling stuck.
+        applyDragMorph(0f)
+        pill.translationY = ToastPhysics.rubberBand(dy, density.dp(ToastPhysics.RUBBER_BAND_LIMIT_DP))
     }
 
     override fun snapBack() {
@@ -148,6 +158,7 @@ class CutoutMorphAnimator(
             .scaleX(1f)
             .scaleY(1f)
             .translationX(0f)
+            .translationY(0f)
             .setDuration(MORPH_DURATION_MS)
             .setInterpolator(MORPH_EASING)
             .start()
@@ -239,6 +250,7 @@ class CutoutMorphAnimator(
         pill.scaleX = 1f
         pill.scaleY = 1f
         pill.translationX = 0f
+        pill.translationY = 0f
         pill.alpha = 1f
         content.alpha = 1f
         (pill.background as? GradientDrawable)?.apply {
