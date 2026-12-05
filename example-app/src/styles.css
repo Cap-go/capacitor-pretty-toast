@@ -214,7 +214,9 @@ h2 {
 .hero-stage {
   position: relative;
   min-height: 220px;
-  padding: 20px;
+  /* Keep the copy below the decorative toast (::before at top 34px, 56px tall) so wrapped text
+     on narrow screens never runs underneath it. */
+  padding: 110px 20px 20px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
