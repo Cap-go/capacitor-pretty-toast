@@ -161,6 +161,9 @@ export interface PrettyToastPlugin {
    *
    * On web, resolves with `{ version: 'web' }`.
    *
+   * On a native binary built before this method existed (9.2.0), the call rejects with
+   * code `UNIMPLEMENTED`: treat that as a plugin version older than 9.2.0.
+   *
    * @returns Promise that resolves with the plugin version
    * @since 9.2.0
    */

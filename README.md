@@ -325,6 +325,9 @@ Get the native Capacitor plugin version.
 
 On web, resolves with `{ version: 'web' }`.
 
+On a native binary built before this method existed (9.2.0), the call rejects with
+code `UNIMPLEMENTED`: treat that as a plugin version older than 9.2.0.
+
 **Returns:** <code>Promise&lt;{ version: string; }&gt;</code>
 
 **Since:** 9.2.0
