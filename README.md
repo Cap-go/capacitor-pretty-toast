@@ -30,7 +30,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Key features
 
-- **Foldable ready**: tested on iPhone Duo folded, unfolded and while folding. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
+- **Foldable ready**: tested on iPhone Duo and Pixel 9 Pro Fold. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - **Variants**: `success()`, `error()`, `info()`, `warning()`, `loading()` and fully custom `show()`.
 - **Promise toasts**: `promise()` shows loading, then success or error when your promise settles.
 - **Live updates**: `update()` changes a toast in place, `dismiss()` and `dismissAll()` close them.
@@ -71,10 +71,10 @@ No plugin API was removed: the JavaScript API of v9 is the same as v8.
 
 ## Foldables, tablets and split screen
 
-Toasts size themselves for the Dynamic Island, the folded cover screen, the unfolded inner screen and wide layouts.
+Toasts size themselves for the Dynamic Island, the folded cover screen, the unfolded inner screen and wide layouts, and re-measure after every fold, unfold or rotation.
 
-- **iPhone Duo**: tested on the folded cover screen, the unfolded inner screen, and while folding and unfolding live.
-- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: The plugin follows the live window size instead of a size cached at launch.
+- **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
+- **Android foldables**: tested on a Pixel 9 Pro Fold emulator (Android 16) folded, unfolded and through a live fold. Toasts re-lay out both ways.
 
 ## Install
 
