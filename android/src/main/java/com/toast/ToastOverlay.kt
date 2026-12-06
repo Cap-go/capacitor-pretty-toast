@@ -389,10 +389,15 @@ class ToastOverlay(activity: Activity) {
 
     private fun watchWindowSize(decorView: ViewGroup) {
         layoutListener?.let { decorView.removeOnLayoutChangeListener(it) }
+        var lastRotation = decorView.display?.rotation
         val listener = View.OnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             val resized = right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop
+            // A 180 degree rotation keeps the size but moves a side cutout to the other edge.
+            val rotation = view.display?.rotation
+            val rotated = rotation != lastRotation
+            lastRotation = rotation
             // Post: the new insets and cutout are dispatched with this layout pass.
-            if (resized) view.post { refreshGeometry() }
+            if (resized || rotated) view.post { refreshGeometry() }
         }
         decorView.addOnLayoutChangeListener(listener)
         layoutListener = listener
