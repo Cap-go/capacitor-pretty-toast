@@ -12,7 +12,7 @@ final class PrettyToastPluginTests: XCTestCase {
     func testPluginMethods() {
         let plugin = PrettyToastPlugin()
         let methodNames = plugin.pluginMethods.map(\.name)
-        XCTAssertEqual(methodNames, ["showCurrentToast", "updateCurrentToast", "dismissCurrentToast"])
+        XCTAssertEqual(methodNames, ["showCurrentToast", "updateCurrentToast", "dismissCurrentToast", "getPluginVersion"])
     }
 
     func testHexColorParsing() {
