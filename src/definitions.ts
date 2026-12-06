@@ -155,6 +155,14 @@ export interface PrettyToastPlugin {
    * Dismiss the current toast and clear the queue.
    */
   dismissAll(): void;
+
+  /**
+   * Get the native Capacitor plugin version.
+   *
+   * @returns Promise that resolves with the plugin version
+   * @since 9.1.0
+   */
+  getPluginVersion(): Promise<{ version: string }>;
 }
 
 export type ToastRef = PrettyToastPlugin;

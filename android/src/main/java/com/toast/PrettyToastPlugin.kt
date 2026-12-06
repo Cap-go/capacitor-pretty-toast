@@ -10,6 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 
 @CapacitorPlugin(name = "PrettyToast")
 class PrettyToastPlugin : Plugin() {
+    private val pluginVersion = "9.1.0"
     private var overlay: ToastOverlay? = null
     private var overlayActivity: Activity? = null
     private var currentToastId: String? = null
@@ -92,6 +93,13 @@ class PrettyToastPlugin : Plugin() {
             overlay?.dismiss()
             call.resolve()
         } ?: call.resolve()
+    }
+
+    @PluginMethod
+    fun getPluginVersion(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("version", pluginVersion)
+        call.resolve(ret)
     }
 
     // A toast should not time out while the app is in the background and unseen.

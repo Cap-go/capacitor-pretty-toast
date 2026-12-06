@@ -25,9 +25,19 @@ class FakeDriver implements ToastDriver {
   dismiss(id?: string): void {
     this.dismissCalls.push(id);
   }
+
+  async getPluginVersion(): Promise<{ version: string }> {
+    return { version: 'test' };
+  }
 }
 
 describe('ToastController', () => {
+  test('exposes the native plugin version through the driver', async () => {
+    const controller = new ToastController(new FakeDriver());
+
+    await expect(controller.ref.getPluginVersion()).resolves.toEqual({ version: 'test' });
+  });
+
   test('shows and dismisses a toast with callbacks', () => {
     const driver = new FakeDriver();
     const controller = new ToastController(driver);

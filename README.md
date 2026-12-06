@@ -131,6 +131,7 @@ setTimeout(() => {
 * [`promise(...)`](#promise)
 * [`dismiss(...)`](#dismiss)
 * [`dismissAll()`](#dismissall)
+* [`getPluginVersion()`](#getpluginversion)
 * [Interfaces](#interfaces)
 * [Type Aliases](#type-aliases)
 
@@ -310,6 +311,21 @@ dismissAll() => void
 ```
 
 Dismiss the current toast and clear the queue.
+
+--------------------
+
+
+### getPluginVersion()
+
+```typescript
+getPluginVersion() => Promise<{ version: string; }>
+```
+
+Get the native Capacitor plugin version.
+
+**Returns:** <code>Promise&lt;{ version: string; }&gt;</code>
+
+**Since:** 9.1.0
 
 --------------------
 

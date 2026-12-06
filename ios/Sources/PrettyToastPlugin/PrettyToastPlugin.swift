@@ -9,9 +9,11 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "showCurrentToast", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateCurrentToast", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "dismissCurrentToast", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "dismissCurrentToast", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getPluginVersion", returnType: CAPPluginReturnPromise)
     ]
 
+    private let pluginVersion: String = "9.1.0"
     private let manager = ToastManager()
     private var currentToastId: String?
 
@@ -96,6 +98,10 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
             self?.manager.dismiss()
             call.resolve()
         }
+    }
+
+    @objc func getPluginVersion(_ call: CAPPluginCall) {
+        call.resolve(["version": self.pluginVersion])
     }
 
     private func parsePayload(_ call: CAPPluginCall) -> ToastPayload? {

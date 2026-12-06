@@ -27,4 +27,8 @@ export class PrettyToastWeb extends WebPlugin implements InternalPrettyToastPlug
   async dismissCurrentToast(options?: { id?: string }): Promise<void> {
     this.renderer.dismiss(options?.id);
   }
+
+  async getPluginVersion(): Promise<{ version: string }> {
+    return { version: 'web' };
+  }
 }

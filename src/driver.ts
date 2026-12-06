@@ -12,6 +12,7 @@ export interface ToastDriver {
   show: (payload: InternalToastPayload) => Promise<void> | void;
   update: (payload: InternalToastPayload) => Promise<void> | void;
   dismiss: (id?: string) => Promise<void> | void;
+  getPluginVersion: () => Promise<{ version: string }>;
 }
 
 export class CapacitorToastDriver implements ToastDriver {
@@ -35,5 +36,9 @@ export class CapacitorToastDriver implements ToastDriver {
 
   dismiss(id?: string): Promise<void> {
     return PrettyToastBridge.dismissCurrentToast(id ? { id } : {});
+  }
+
+  getPluginVersion(): Promise<{ version: string }> {
+    return PrettyToastBridge.getPluginVersion();
   }
 }

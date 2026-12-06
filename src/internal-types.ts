@@ -36,6 +36,7 @@ export interface InternalPrettyToastPlugin {
   showCurrentToast(options: InternalToastPayload): Promise<void>;
   updateCurrentToast(options: InternalToastPayload): Promise<void>;
   dismissCurrentToast(options?: { id?: string }): Promise<void>;
+  getPluginVersion(): Promise<{ version: string }>;
   addListener(
     eventName: 'toastDismiss' | 'toastPress' | 'toastActionPress',
     listenerFunc: (event: ToastBridgeEvent) => void,
