@@ -59,6 +59,9 @@ class ToastOverlay(activity: Activity) {
     private var layoutListener: View.OnLayoutChangeListener? = null
     // Bumped by destroy() so a geometry refresh posted before it is dropped instead of touching a later toast.
     private var geometryGeneration = 0
+    // True between ACTION_DOWN and ACTION_UP/CANCEL on the action button, even when a drag past the
+    // touch slop has cleared isPressed while the TouchDelegate still forwards the stream.
+    private var actionTouchActive = false
     /** Keeps the action button's expanded touch target in step with its layout. */
     private var actionHitAreaListener: View.OnLayoutChangeListener? = null
     private var animator: ToastAnimator? = null
@@ -564,7 +567,7 @@ class ToastOverlay(activity: Activity) {
         }
         // Replacing the delegate mid-press would drop the press (and leave auto-dismiss paused):
         // wait until the finger lifts, then apply the new rectangle.
-        if (button.isPressed && parent.touchDelegate != null) {
+        if (actionTouchActive && parent.touchDelegate != null) {
             button.postDelayed({ if (button.isAttachedToWindow) applyActionTouchDelegate(button, parent) }, PRESS_RETRY_MS)
             return
         }
@@ -676,8 +679,14 @@ class ToastOverlay(activity: Activity) {
         // chip's own click and ripple handling.
         built.actionButton.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> pauseAutoDismiss(ACTION_PAUSE_REASON)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> resumeAutoDismiss(ACTION_PAUSE_REASON)
+                MotionEvent.ACTION_DOWN -> {
+                    actionTouchActive = true
+                    pauseAutoDismiss(ACTION_PAUSE_REASON)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    actionTouchActive = false
+                    resumeAutoDismiss(ACTION_PAUSE_REASON)
+                }
             }
             false
         }
@@ -690,6 +699,7 @@ class ToastOverlay(activity: Activity) {
     private fun clearGesturePauses() {
         autoDismissPauseReasons.remove(TOUCH_PAUSE_REASON)
         autoDismissPauseReasons.remove(ACTION_PAUSE_REASON)
+        actionTouchActive = false
     }
 
     private fun cancelAutoDismiss() {
