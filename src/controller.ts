@@ -76,6 +76,7 @@ export class ToastController {
       promise: <T>(promise: Promise<T>, messages: PromiseMessages<T>) => this.promise(promise, messages),
       dismiss: (id?: string) => this.dismiss(id),
       dismissAll: () => this.dismissAll(),
+      getPluginVersion: () => this.driver.getPluginVersion(),
     };
   }
 

@@ -19,7 +19,7 @@ class PrettyToastPluginTest {
             .sorted()
 
         assertEquals(
-            listOf("dismissCurrentToast", "showCurrentToast", "updateCurrentToast"),
+            listOf("dismissCurrentToast", "getPluginVersion", "showCurrentToast", "updateCurrentToast"),
             methodNames,
         )
     }
