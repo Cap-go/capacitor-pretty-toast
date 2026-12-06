@@ -10,7 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 
 @CapacitorPlugin(name = "PrettyToast")
 class PrettyToastPlugin : Plugin() {
-    private val pluginVersion = "9.1.0"
+    private val pluginVersion = "9.2.0"
     private var overlay: ToastOverlay? = null
     private var overlayActivity: Activity? = null
     private var currentToastId: String? = null
