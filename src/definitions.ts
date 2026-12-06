@@ -159,8 +159,10 @@ export interface PrettyToastPlugin {
   /**
    * Get the native Capacitor plugin version.
    *
+   * On web, resolves with `{ version: 'web' }`.
+   *
    * @returns Promise that resolves with the plugin version
-   * @since 9.1.0
+   * @since 9.2.0
    */
   getPluginVersion(): Promise<{ version: string }>;
 }
