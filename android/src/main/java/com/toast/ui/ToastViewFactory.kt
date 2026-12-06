@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.toast.cutout.CutoutInfo
 import com.toast.util.Density
+import com.toast.util.ToastGeometry
 import kotlin.math.sqrt
 
 /**
@@ -37,8 +38,8 @@ class ToastViewFactory(
         val title: TextView,
         val message: TextView,
         val actionButton: TextView,
-        /** Resting corner radius of the expanded pill (px). */
-        val expandedCornerRadius: Float,
+        /** Resting corner radius of the expanded pill (px). Recomputed by [applyGeometry]. */
+        var expandedCornerRadius: Float,
         /** Mutable background so the outline stroke can be crossfaded. */
         val pillBackground: GradientDrawable,
         /** Stroke line width (px), mirroring iOS's 2 pt. */
@@ -46,8 +47,6 @@ class ToastViewFactory(
     )
 
     fun build(info: CutoutInfo): Built {
-        val screenWidth = activity.resources.displayMetrics.widthPixels
-
         val container = PassThroughFrameLayout(activity).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -70,23 +69,14 @@ class ToastViewFactory(
             background = pillBackground
             elevation = density.dp(8f)
         }
-
-        val topMargin = computeTopMargin(info)
-        val pillMargin = computePillMargin(info.screenCornerRadius, topMargin)
-        val pillWidth = screenWidth - pillMargin * 2
-
-        val expandedCornerRadius = computeExpandedCornerRadius(info, pillMargin, topMargin)
-        pillBackground.cornerRadius = expandedCornerRadius
-
         pill.layoutParams = FrameLayout.LayoutParams(
-            pillWidth,
+            FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            this.topMargin = topMargin
         }
 
-        val content = buildContent(info, topMargin)
+        val content = buildContent()
         val icon = buildIcon()
         val textContainer = buildTextContainer()
         val title = buildTitle()
@@ -102,7 +92,7 @@ class ToastViewFactory(
         container.addView(pill)
         container.pillView = pill
 
-        return Built(
+        val built = Built(
             container = container,
             pill = pill,
             content = content,
@@ -110,10 +100,54 @@ class ToastViewFactory(
             title = title,
             message = message,
             actionButton = actionButton,
-            expandedCornerRadius = expandedCornerRadius,
+            expandedCornerRadius = density.dp(30f),
             pillBackground = pillBackground,
             strokeWidthPx = strokeWidthPx,
         )
+        applyGeometry(built, info)
+        return built
+    }
+
+    /**
+     * Sizes and places the pill for the current screen. Called on build and
+     * again whenever the window changes size (fold, unfold, rotation,
+     * multi-window), so the toast never keeps the previous screen's geometry.
+     */
+    fun applyGeometry(built: Built, info: CutoutInfo) {
+        val topMargin = computeTopMargin(info)
+        val pillMargin = computePillMargin(info.screenCornerRadius, topMargin)
+        val pillWidth = ToastGeometry.pillWidth(
+            screenWidthPx = info.screenWidth,
+            marginPx = pillMargin,
+            insetLeftPx = info.insetLeft,
+            insetRightPx = info.insetRight,
+            maxWidthPx = density.dpInt(ToastGeometry.MAX_PILL_WIDTH_DP),
+        )
+
+        val expandedCornerRadius = computeExpandedCornerRadius(info, pillMargin, topMargin)
+        built.expandedCornerRadius = expandedCornerRadius
+        built.pillBackground.cornerRadii = null
+        built.pillBackground.cornerRadius = expandedCornerRadius
+
+        val params = built.pill.layoutParams as FrameLayout.LayoutParams
+        params.width = pillWidth
+        params.topMargin = topMargin
+        built.pill.layoutParams = params
+
+        val hPad = density.dpInt(20f)
+        val vPad = density.dpInt(14f)
+        val rect = info.rect
+        val topPad = ToastGeometry.contentTopPadding(
+            screenWidthPx = info.screenWidth,
+            pillWidthPx = pillWidth,
+            pillTopPx = topMargin,
+            cutoutLeftPx = rect?.left,
+            cutoutRightPx = rect?.right,
+            cutoutBottomPx = rect?.bottom,
+            gapPx = density.dpInt(6f),
+            minPaddingPx = vPad,
+        )
+        built.content.setPadding(hPad, topPad, hPad, vPad)
     }
 
     /** Aligns the pill's top with the cutout (or below the status bar). */
@@ -159,20 +193,9 @@ class ToastViewFactory(
         return (info.screenCornerRadius - inset).toFloat().coerceAtLeast(density.dp(20f))
     }
 
-    private fun buildContent(info: CutoutInfo, topMargin: Int): LinearLayout {
-        val hPad = density.dpInt(20f)
-        val vPad = density.dpInt(14f)
-        val topPad = if (info.hasCutout && info.rect != null) {
-            // Push content below the camera hole: camera bottom - pill top + gap.
-            (info.rect.bottom - topMargin + density.dpInt(6f)).coerceAtLeast(vPad)
-        } else {
-            vPad
-        }
-        return LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(hPad, topPad, hPad, vPad)
-        }
+    private fun buildContent(): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
     }
 
     private fun buildIcon(): ImageView = ImageView(activity).apply {
