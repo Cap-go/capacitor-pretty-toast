@@ -57,6 +57,8 @@ class ToastOverlay(activity: Activity) {
     // rotation, multi-window). The activity handles those config changes
     // itself, so the overlay is not rebuilt and would keep stale geometry.
     private var layoutListener: View.OnLayoutChangeListener? = null
+    // Bumped by destroy() so a geometry refresh posted before it is dropped instead of touching a later toast.
+    private var geometryGeneration = 0
     /** Keeps the action button's expanded touch target in step with its layout. */
     private var actionHitAreaListener: View.OnLayoutChangeListener? = null
     private var animator: ToastAnimator? = null
@@ -320,6 +322,7 @@ class ToastOverlay(activity: Activity) {
     }
 
     fun destroy() {
+        geometryGeneration++
         cancelAutoDismiss()
         clearGesturePauses()
         cancelStatusBarRestore()
@@ -397,7 +400,10 @@ class ToastOverlay(activity: Activity) {
             val rotated = rotation != lastRotation
             lastRotation = rotation
             // Post: the new insets and cutout are dispatched with this layout pass.
-            if (resized || rotated) view.post { refreshGeometry() }
+            if (resized || rotated) {
+                val generation = geometryGeneration
+                view.post { if (generation == geometryGeneration) refreshGeometry() }
+            }
         }
         decorView.addOnLayoutChangeListener(listener)
         layoutListener = listener
@@ -556,6 +562,12 @@ class ToastOverlay(activity: Activity) {
             parent.touchDelegate = null
             return
         }
+        // Replacing the delegate mid-press would drop the press (and leave auto-dismiss paused):
+        // wait until the finger lifts, then apply the new rectangle.
+        if (button.isPressed && parent.touchDelegate != null) {
+            button.postDelayed({ if (button.isAttachedToWindow) applyActionTouchDelegate(button, parent) }, PRESS_RETRY_MS)
+            return
+        }
         val minTarget = Density.from(button.resources).dpInt(48f)
         val r = ToastGeometry.expandedHitRect(button.left, button.top, button.right, button.bottom, minTarget)
         parent.touchDelegate = TouchDelegate(Rect(r[0], r[1], r[2], r[3]), button)
@@ -710,6 +722,7 @@ class ToastOverlay(activity: Activity) {
         private const val MIN_RESUMED_DISMISS_MS = 1000L
         // Fallback decode target if the ImageView layout params are WRAP/MATCH.
         private const val DEFAULT_ICON_TARGET_PX = 128
+        private const val PRESS_RETRY_MS = 100L
     }
 }
 
