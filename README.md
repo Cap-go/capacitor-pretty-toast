@@ -127,6 +127,15 @@ setTimeout(() => {
 
 ## API
 
+<!-- capgo-related-plugins:start -->
+## Related Capgo Plugins
+
+### Related & complementary Capgo plugins
+
+- [`@capgo/capacitor-rich-notifications`](https://github.com/Cap-go/capacitor-rich-notifications) ([docs](https://capgo.app/docs/plugins/rich-notifications/)) — In-app native-first toast banners for transient UI feedback. Use for in-app toasts vs OS notification center entries.
+
+<!-- capgo-related-plugins:end -->
+
 <docgen-index>
 
 * [`show(...)`](#show)
