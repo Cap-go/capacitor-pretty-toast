@@ -13,7 +13,7 @@ public class PrettyToastPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getPluginVersion", returnType: CAPPluginReturnPromise)
     ]
 
-    private let pluginVersion: String = "9.2.1"
+    private let pluginVersion: String = "9.2.2"
     private let manager = ToastManager()
     private var currentToastId: String?
 
