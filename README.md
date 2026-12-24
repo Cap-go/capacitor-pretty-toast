@@ -125,6 +125,18 @@ setTimeout(() => {
 }, 1500);
 ```
 
+### Web font
+
+Web toasts use the system font by default. Set `--pretty-toast-font-family` on `:root` to use your app's font for the title, message and action button. For example, in an Ionic app:
+
+```css
+:root {
+  --pretty-toast-font-family: var(--ion-font-family);
+}
+```
+
+This setting has no effect on native iOS or Android toasts.
+
 <!-- capgo-related-plugins:start -->
 ## Related Capgo Plugins
 
