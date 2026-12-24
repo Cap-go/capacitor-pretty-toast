@@ -185,7 +185,7 @@ export class WebToastRenderer {
       display: 'flex',
       alignItems: 'center',
       gap: '10px',
-      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      fontFamily: 'var(--pretty-toast-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
       userSelect: 'none',
       touchAction: 'none',
       boxShadow: '0 10px 30px rgba(0, 0, 0, 0.35)',
