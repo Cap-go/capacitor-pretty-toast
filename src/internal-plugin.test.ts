@@ -42,7 +42,9 @@ test('a failed web import releases the queue and restores listeners on the next 
 
   const web = new TestWeb();
   let attempts = 0;
-  const bridge = registerPlugin<InternalPrettyToastPlugin>('PrettyToastRetryTest', {
+  // Keep the test plugin name in a variable so check:wiring resolves PrettyToast instead.
+  const retryPluginName = 'PrettyToastRetryTest';
+  const bridge = registerPlugin<InternalPrettyToastPlugin>(retryPluginName, {
     web: createWebLoader(async () => {
       if (++attempts === 1) throw new Error('module unavailable');
       return web;
