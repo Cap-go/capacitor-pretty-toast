@@ -23,6 +23,8 @@ function disableNativeTouchChrome(element: HTMLElement): void {
 
 /** Resting scale the toast grows from; never scale from 0. */
 const ENTER_SCALE = 0.95;
+const SYSTEM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+const TEXT_FONT = `var(--pretty-toast-font-family, ${SYSTEM_FONT})`;
 
 interface WebToastRendererEvents {
   onDismiss: (id: string, autoDismissed: boolean) => void;
@@ -185,7 +187,7 @@ export class WebToastRenderer {
       display: 'flex',
       alignItems: 'center',
       gap: '10px',
-      fontFamily: 'var(--pretty-toast-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
+      fontFamily: SYSTEM_FONT,
       userSelect: 'none',
       touchAction: 'none',
       boxShadow: '0 10px 30px rgba(0, 0, 0, 0.35)',
@@ -228,6 +230,7 @@ export class WebToastRenderer {
     });
 
     const textWrap = document.createElement('div');
+    textWrap.style.fontFamily = TEXT_FONT;
     textWrap.style.flex = '1';
     textWrap.style.minWidth = '0';
 
@@ -272,6 +275,7 @@ export class WebToastRenderer {
       alignItems: 'center',
       justifyContent: 'center',
       font: 'inherit',
+      fontFamily: TEXT_FONT,
       touchAction: 'manipulation',
       userSelect: 'none',
     });
